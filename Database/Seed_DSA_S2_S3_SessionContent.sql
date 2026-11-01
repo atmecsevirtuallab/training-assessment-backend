@@ -1,5 +1,5 @@
 ﻿-- Seed the authored DSA-S2 and DSA-S3 session content from the local TrainingAssessmentPortal database.
--- Safe to rerun: notes and assignments are upserted; quiz rows for these sessions are replaced transactionally.
+-- Safe to rerun: matching rows are updated, missing rows are inserted, new descriptive questions are appended once, and unrelated existing rows are retained.
 SET NOCOUNT ON;
 SET XACT_ABORT ON;
 
@@ -9,12 +9,6 @@ IF OBJECT_ID(N'dbo.SessionQuizQuestions', N'U') IS NULL
     CREATE TABLE dbo.SessionQuizQuestions (SessionQuizQuestionId INT IDENTITY(1,1) NOT NULL PRIMARY KEY, SessionId NVARCHAR(30) NOT NULL, QuizType NVARCHAR(30) NOT NULL, DisplayOrder INT NOT NULL, QuestionLabel NVARCHAR(100) NOT NULL, QuestionText NVARCHAR(MAX) NOT NULL, OptionsJson NVARCHAR(MAX) NOT NULL, AnswerTimeSeconds INT NOT NULL, Marks INT NOT NULL, CorrectOptionIndex INT NULL, QuestionType NVARCHAR(30) NOT NULL DEFAULT 'Single Choice', CorrectOptionIndexesJson NVARCHAR(MAX) NOT NULL DEFAULT '[]', UpdatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), CONSTRAINT UQ_SessionQuizQuestions UNIQUE(SessionId, QuizType, DisplayOrder));
 IF OBJECT_ID(N'dbo.SessionProgrammingExercises', N'U') IS NULL
     CREATE TABLE dbo.SessionProgrammingExercises (SessionProgrammingExerciseId INT IDENTITY(1,1) NOT NULL PRIMARY KEY, SessionId NVARCHAR(30) NOT NULL, ItemLabel NVARCHAR(100) NOT NULL, Question NVARCHAR(MAX) NOT NULL, StarterCode NVARCHAR(MAX) NOT NULL DEFAULT '', TestCasesJson NVARCHAR(MAX) NOT NULL, UpdatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), CONSTRAINT UQ_SessionProgrammingExercises UNIQUE(SessionId, ItemLabel));
-IF COL_LENGTH('dbo.SessionProgrammingExercises', 'StarterCode') IS NULL
-    ALTER TABLE dbo.SessionProgrammingExercises ADD StarterCode NVARCHAR(MAX) NOT NULL CONSTRAINT DF_SessionProgrammingExercises_StarterCode DEFAULT '';
-IF COL_LENGTH('dbo.SessionQuizQuestions', 'QuestionType') IS NULL
-    ALTER TABLE dbo.SessionQuizQuestions ADD QuestionType NVARCHAR(30) NOT NULL CONSTRAINT DF_SessionQuizQuestions_QuestionType DEFAULT 'Single Choice';
-IF COL_LENGTH('dbo.SessionQuizQuestions', 'CorrectOptionIndexesJson') IS NULL
-    ALTER TABLE dbo.SessionQuizQuestions ADD CorrectOptionIndexesJson NVARCHAR(MAX) NOT NULL CONSTRAINT DF_SessionQuizQuestions_CorrectOptionIndexesJson DEFAULT '[]';
 IF OBJECT_ID(N'dbo.SessionDescriptiveAssignments', N'U') IS NULL
     CREATE TABLE dbo.SessionDescriptiveAssignments (SessionDescriptiveAssignmentId INT IDENTITY(1,1) NOT NULL PRIMARY KEY, SessionId NVARCHAR(30) NOT NULL, ItemLabel NVARCHAR(100) NOT NULL, QuestionsJson NVARCHAR(MAX) NOT NULL, UpdatedAt DATETIME2 NOT NULL DEFAULT SYSUTCDATETIME(), CONSTRAINT UQ_SessionDescriptiveAssignments UNIQUE(SessionId, ItemLabel));
 
@@ -99,8 +93,8 @@ USING @Notes AS source ON target.SessionId = source.SessionId
 WHEN MATCHED THEN UPDATE SET ContentHtml = source.ContentHtml, UpdatedAt = SYSUTCDATETIME()
 WHEN NOT MATCHED THEN INSERT (SessionId, ContentHtml, UpdatedAt) VALUES (source.SessionId, source.ContentHtml, SYSUTCDATETIME());
 
-DELETE FROM dbo.SessionQuizQuestions WHERE SessionId IN (N'DSA-S2', N'DSA-S3');
-INSERT INTO dbo.SessionQuizQuestions (SessionId, QuizType, DisplayOrder, QuestionLabel, QuestionText, OptionsJson, AnswerTimeSeconds, Marks, CorrectOptionIndex, QuestionType, CorrectOptionIndexesJson, UpdatedAt)
+DECLARE @Quizzes TABLE (SessionId NVARCHAR(30), QuizType NVARCHAR(30), DisplayOrder INT, QuestionLabel NVARCHAR(100), QuestionText NVARCHAR(MAX), OptionsJson NVARCHAR(MAX), AnswerTimeSeconds INT, Marks INT, CorrectOptionIndex INT NULL, QuestionType NVARCHAR(30), CorrectOptionIndexesJson NVARCHAR(MAX));
+INSERT INTO @Quizzes (SessionId, QuizType, DisplayOrder, QuestionLabel, QuestionText, OptionsJson, AnswerTimeSeconds, Marks, CorrectOptionIndex, QuestionType, CorrectOptionIndexesJson)
 VALUES
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 1, CAST(N'Question-1' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Aggregation]
 class Engine {
@@ -115,7 +109,7 @@ System.out.println("Car created");
 public static void main(String[] args) {
 new Car();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Car created, then Engine created","Engine created, then Car created","Car created","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Car created, then Engine created","Engine created, then Car created","Car created","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 2, CAST(N'Question-2' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Aggregation]
 class Address {
 String city = "Pune";
@@ -128,7 +122,7 @@ public static void main(String[] args) {
 Student s = new Student();
 System.out.println(s.address.city);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Pune","null","Compilation error","NullPointerException at runtime"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Pune","null","Compilation error","NullPointerException at runtime"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 3, CAST(N'Question-3' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class Parent {
 Parent() { System.out.print("P "); }
@@ -141,7 +135,7 @@ public static void main(String[] args) {
 new Child();
 new Child();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["P C P C","C P C P","P P C C","C C"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["P C P C","C P C P","P P C C","C C"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 4, CAST(N'Question-4' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class Animal {
 Animal(String name) {
@@ -157,7 +151,7 @@ public class Test {
 public static void main(String[] args) {
 new Dog();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Animal, then Dog","Dog","Compilation error, because the implicit super() finds no matching Animal() constructor","Runtime exception"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Animal, then Dog","Dog","Compilation error, because the implicit super() finds no matching Animal() constructor","Runtime exception"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 5, CAST(N'Question-5' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class A {
 void show() { System.out.println("A"); }
@@ -170,7 +164,7 @@ public static void main(String[] args) {
 A obj = new B();
 obj.show();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["A","B","AB","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["A","B","AB","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 6, CAST(N'Question-6' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class A {
 int x = 10;
@@ -183,7 +177,7 @@ public static void main(String[] args) {
 A obj = new B();
 System.out.println(obj.x);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["20","10","0","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["20","10","0","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 7, CAST(N'Question-7' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Aggregation]
 class Room {
 int no = 1;
@@ -200,7 +194,7 @@ Building b2 = new Building(r);
 b1.room.no = 5;
 System.out.println(b2.room.no);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["1","0","5","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["1","0","5","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 8, CAST(N'Question-8' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Association]
 class Student {
 String name = "Ravi";
@@ -215,7 +209,7 @@ public class Test {
 public static void main(String[] args) {
 new Teacher().display(new Student());
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Teacher knows null","Teacher knows name","Compilation error, because Teacher must extend Student","Teacher knows Ravi"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Teacher knows null","Teacher knows name","Compilation error, because Teacher must extend Student","Teacher knows Ravi"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 9, CAST(N'Question-9' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class A {
 void print() { System.out.print("A"); }
@@ -230,7 +224,7 @@ public class Test {
 public static void main(String[] args) {
 new B().print();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["B","BA","AB","Infinite recursion"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["B","BA","AB","Infinite recursion"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 10, CAST(N'Question-10' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class A {
 private int x = 5;
@@ -244,8 +238,8 @@ public class Test {
 public static void main(String[] args) {
 new B().show();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["5","0","Compilation error, because x has private access in A","NullPointerException"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
-(CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 1, CAST(N'Question-1' AS NVARCHAR(MAX)), CAST(N'Which of the following relationships is best modelled using aggregation?   [Aggregation]' AS NVARCHAR(MAX)), CAST(N'["Student and Person","Customer and Address","Circle and Shape","Bike and Vehicle"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["5","0","Compilation error, because x has private access in A","NullPointerException"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
+(CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 1, CAST(N'Question-1' AS NVARCHAR(MAX)), CAST(N'Which of the following relationships is best modelled using aggregation?   [Aggregation]' AS NVARCHAR(MAX)), CAST(N'["Student and Person","Customer and Address","Circle and Shape","Bike and Vehicle"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 2, CAST(N'Question-2' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Aggregation]
 class Engine {
 int hp = 100;
@@ -262,7 +256,7 @@ c.setEngine(e);
 e.hp = 150;
 System.out.println(c.engine.hp);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["100","150","0","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["100","150","0","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 3, CAST(N'Question-3' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class Vehicle {
 void start() { System.out.println("Vehicle started"); }
@@ -276,7 +270,7 @@ Bike b = new Bike();
 b.start();
 b.ride();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Riding only","Compilation error, because start() is not defined in Bike","Vehicle started, then Riding","Riding, then Vehicle started"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Riding only","Compilation error, because start() is not defined in Bike","Vehicle started, then Riding","Riding, then Vehicle started"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 4, CAST(N'Question-4' AS NVARCHAR(MAX)), CAST(N'What will be the result of the below code?   [Inheritance]
 class Vehicle {}
 class Bike extends Vehicle {
@@ -287,7 +281,7 @@ public static void main(String[] args) {
 Vehicle v = new Bike();
 v.ride();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Riding","Nothing is printed","ClassCastException at runtime","Compilation error, because ride() is not found in Vehicle"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Riding","Nothing is printed","ClassCastException at runtime","Compilation error, because ride() is not found in Vehicle"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 5, CAST(N'Question-5' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Association]
 class Doctor {
 String name = "Meena";
@@ -305,7 +299,7 @@ d.patient = p;
 p.doctor = d;
 System.out.println(d.patient.doctor.name);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Meena","Arun","NullPointerException","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Meena","Arun","NullPointerException","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 6, CAST(N'Question-6' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class Account {
 protected int balance = 500;
@@ -317,7 +311,7 @@ public class Test {
 public static void main(String[] args) {
 System.out.println(new Savings().getBalance());
 }
-}' AS NVARCHAR(MAX)), CAST(N'["0","Compilation error, because balance is protected","NullPointerException","500"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["0","Compilation error, because balance is protected","NullPointerException","500"]' AS NVARCHAR(MAX)), 60, 1, 3, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 7, CAST(N'Question-7' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class Person {
 String name;
@@ -336,7 +330,7 @@ public class Test {
 public static void main(String[] args) {
 new Student("Asha");
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Student Asha, then Person Asha","Student Asha","Person Asha, then Student Asha","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Student Asha, then Person Asha","Student Asha","Person Asha, then Student Asha","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 8, CAST(N'Question-8' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class A {
 void show(int x) { System.out.println("A int"); }
@@ -349,7 +343,7 @@ public static void main(String[] args) {
 B obj = new B();
 obj.show(5);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["B double","A int","Compilation error","Both A int and B double"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["B double","A int","Compilation error","Both A int and B double"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 9, CAST(N'Question-9' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Inheritance]
 class Shape {
 double area() { return 0; }
@@ -367,7 +361,7 @@ double sum = 0;
 for (Shape s : arr) sum += s.area();
 System.out.println(sum);
 }
-}' AS NVARCHAR(MAX)), CAST(N'["0.0","7","7.0","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["0.0","7","7.0","Compilation error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 10, CAST(N'Question-10' AS NVARCHAR(MAX)), CAST(N'What will be the output of the below code?   [Aggregation + Inheritance]
 class Part {
 Part() { System.out.print("Part "); }
@@ -383,90 +377,94 @@ public class Test {
 public static void main(String[] args) {
 new SubWhole();
 }
-}' AS NVARCHAR(MAX)), CAST(N'["Part Whole Sub","Whole Part Sub","Sub Whole Part","Part Sub Whole"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["Part Whole Sub","Whole Part Sub","Sub Whole Part","Part Sub Whole"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 1, CAST(N'Question-1' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {5, 10, 15, 20};
-System.out.println(arr.length);' AS NVARCHAR(MAX)), CAST(N'["3","4","5","20"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr.length);' AS NVARCHAR(MAX)), CAST(N'["3","4","5","20"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 2, CAST(N'Question-2' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {2, 4, 6, 8};
-System.out.println(arr[arr[0] - 1]);' AS NVARCHAR(MAX)), CAST(N'["2","4","6","8"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
-(CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 3, CAST(N'Question-3' AS NVARCHAR(MAX)), CAST(N'What is the index of the first element in a Java array?' AS NVARCHAR(MAX)), CAST(N'["0","1","-1","Depends on the array size"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[arr[0] - 1]);' AS NVARCHAR(MAX)), CAST(N'["2","4","6","8"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
+(CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 3, CAST(N'Question-3' AS NVARCHAR(MAX)), CAST(N'What is the index of the first element in a Java array?' AS NVARCHAR(MAX)), CAST(N'["0","1","-1","Depends on the array size"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 4, CAST(N'Question-4' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {4, 6, 8};
 arr[2] = arr[0] + arr[1];
-System.out.println(arr[2]);' AS NVARCHAR(MAX)), CAST(N'["8","10","12","Error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[2]);' AS NVARCHAR(MAX)), CAST(N'["8","10","12","Error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 5, CAST(N'Question-5' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = new int[3];
 arr[0] = 5;
 arr[1] = arr[0] + 2;
-System.out.println(arr[0] + arr[1] + arr[2]);' AS NVARCHAR(MAX)), CAST(N'["5","7","12","Error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[0] + arr[1] + arr[2]);' AS NVARCHAR(MAX)), CAST(N'["5","7","12","Error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 6, CAST(N'Question-6' AS NVARCHAR(MAX)), CAST(N'Which exception is thrown when you run the following code?
 int[] arr = new int[5];
-System.out.println(arr[5]);' AS NVARCHAR(MAX)), CAST(N'["NullPointerException","ArrayIndexOutOfBoundsException","ArithmeticException","NumberFormatException"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[5]);' AS NVARCHAR(MAX)), CAST(N'["NullPointerException","ArrayIndexOutOfBoundsException","ArithmeticException","NumberFormatException"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 7, CAST(N'Question-7' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {1, 2, 3, 4, 5};
 int sum = 0;
 for (int i = 0; i < arr.length; i += 2) {
     sum += arr[i];
 }
-System.out.println(sum);' AS NVARCHAR(MAX)), CAST(N'["6","9","12","15"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(sum);' AS NVARCHAR(MAX)), CAST(N'["6","9","12","15"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 8, CAST(N'Question-8' AS NVARCHAR(MAX)), CAST(N'Which of the following is a valid array declaration in Java?
-int a[] = new int[3];' AS NVARCHAR(MAX)), CAST(N'["int a[] = new int[3];","int a[3] = new int[3];","int a = new int[3];","int[] a = new int(3);"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+int a[] = new int[3];' AS NVARCHAR(MAX)), CAST(N'["int a[] = new int[3];","int a[3] = new int[3];","int a = new int[3];","int[] a = new int(3);"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 9, CAST(N'Question-9' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {3, 9, 2, 7};
 int max = arr[0];
 for (int i = 1; i < arr.length; i++) {
     if (arr[i] > max) max = arr[i];
 }
-System.out.println(max);' AS NVARCHAR(MAX)), CAST(N'["3","7","9","2"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(max);' AS NVARCHAR(MAX)), CAST(N'["3","7","9","2"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Konnect Quiz' AS NVARCHAR(MAX)), 10, CAST(N'Question-10' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {1, 2, 3, 4};
 int temp = arr[0];
 arr[0] = arr[3];
 arr[3] = temp;
-System.out.println(arr[0] + " " + arr[3]);' AS NVARCHAR(MAX)), CAST(N'["1 4","4 1","4 4","1 1"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[0] + " " + arr[3]);' AS NVARCHAR(MAX)), CAST(N'["1 4","4 1","4 4","1 1"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 1, CAST(N'Question-1' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {10, 20, 30, 40};
-System.out.println(arr[1] + arr[2]);' AS NVARCHAR(MAX)), CAST(N'["30","40","50","60"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[1] + arr[2]);' AS NVARCHAR(MAX)), CAST(N'["30","40","50","60"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 2, CAST(N'Question-2' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {1, 2, 3, 4};
-System.out.println(arr[arr[1]]);' AS NVARCHAR(MAX)), CAST(N'["2","3","4","Error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
-(CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 3, CAST(N'Question-3' AS NVARCHAR(MAX)), CAST(N'What is the default value of elements in a boolean array in Java?' AS NVARCHAR(MAX)), CAST(N'["true","false","null","0"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[arr[1]]);' AS NVARCHAR(MAX)), CAST(N'["2","3","4","Error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
+(CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 3, CAST(N'Question-3' AS NVARCHAR(MAX)), CAST(N'What is the default value of elements in a boolean array in Java?' AS NVARCHAR(MAX)), CAST(N'["true","false","null","0"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 4, CAST(N'Question-4' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {7, 8, 9};
-System.out.println(arr[arr.length - 1]);' AS NVARCHAR(MAX)), CAST(N'["7","8","9","Error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[arr.length - 1]);' AS NVARCHAR(MAX)), CAST(N'["7","8","9","Error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 5, CAST(N'Question-5' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {2, 4, 6};
 arr[0] = arr[1] * arr[2];
-System.out.println(arr[0]);' AS NVARCHAR(MAX)), CAST(N'["8","12","24","Error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(arr[0]);' AS NVARCHAR(MAX)), CAST(N'["8","12","24","Error"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 6, CAST(N'Question-6' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {1, 2, 3, 4};
 int sum = 0;
 for (int i = 0; i < arr.length; i++) {
     sum += arr[i];
 }
-System.out.println(sum);' AS NVARCHAR(MAX)), CAST(N'["4","6","10","24"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(sum);' AS NVARCHAR(MAX)), CAST(N'["4","6","10","24"]' AS NVARCHAR(MAX)), 60, 1, 2, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 7, CAST(N'Question-7' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {5, 3, 8, 1, 9};
 int min = arr[0];
 for (int i = 1; i < arr.length; i++) {
     if (arr[i] < min) min = arr[i];
 }
-System.out.println(min);' AS NVARCHAR(MAX)), CAST(N'["1","3","5","9"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+System.out.println(min);' AS NVARCHAR(MAX)), CAST(N'["1","3","5","9"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 8, CAST(N'Question-8' AS NVARCHAR(MAX)), CAST(N'Which of the following is a valid way to declare and initialize an array in Java?
-int[] a = {1, 2, 3};' AS NVARCHAR(MAX)), CAST(N'["int[] a = {1, 2, 3};","int a = {1, 2, 3};","int[] a = new int[];","int a[] = new int(3);"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+int[] a = {1, 2, 3};' AS NVARCHAR(MAX)), CAST(N'["int[] a = {1, 2, 3};","int a = {1, 2, 3};","int[] a = new int[];","int a[] = new int(3);"]' AS NVARCHAR(MAX)), 60, 1, 0, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 9, CAST(N'Question-9' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {1, 2, 3};
 for (int i = arr.length - 1; i >= 0; i--) {
     System.out.print(arr[i]);
-}' AS NVARCHAR(MAX)), CAST(N'["123","321","312","Error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME()),
+}' AS NVARCHAR(MAX)), CAST(N'["123","321","312","Error"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Follow-Up Quiz' AS NVARCHAR(MAX)), 10, CAST(N'Question-10' AS NVARCHAR(MAX)), CAST(N'What is the output?
 int arr[] = {1, 2, 3, 4, 6};
 int count = 0;
 for (int i = 0; i < arr.length; i++) {
     if (arr[i] % 2 == 0) count++;
 }
-System.out.println(count);' AS NVARCHAR(MAX)), CAST(N'["2","3","4","5"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)), SYSUTCDATETIME());
+System.out.println(count);' AS NVARCHAR(MAX)), CAST(N'["2","3","4","5"]' AS NVARCHAR(MAX)), 60, 1, 1, CAST(N'Single Choice' AS NVARCHAR(MAX)), CAST(N'[]' AS NVARCHAR(MAX)));
+MERGE dbo.SessionQuizQuestions AS target
+USING @Quizzes AS source ON target.SessionId = source.SessionId AND target.QuizType = source.QuizType AND target.DisplayOrder = source.DisplayOrder
+WHEN MATCHED THEN UPDATE SET QuestionLabel = source.QuestionLabel, QuestionText = source.QuestionText, OptionsJson = source.OptionsJson, AnswerTimeSeconds = source.AnswerTimeSeconds, Marks = source.Marks, CorrectOptionIndex = source.CorrectOptionIndex, QuestionType = source.QuestionType, CorrectOptionIndexesJson = source.CorrectOptionIndexesJson, UpdatedAt = SYSUTCDATETIME()
+WHEN NOT MATCHED THEN INSERT (SessionId, QuizType, DisplayOrder, QuestionLabel, QuestionText, OptionsJson, AnswerTimeSeconds, Marks, CorrectOptionIndex, QuestionType, CorrectOptionIndexesJson, UpdatedAt) VALUES (source.SessionId, source.QuizType, source.DisplayOrder, source.QuestionLabel, source.QuestionText, source.OptionsJson, source.AnswerTimeSeconds, source.Marks, source.CorrectOptionIndex, source.QuestionType, source.CorrectOptionIndexesJson, SYSUTCDATETIME());
 
 DECLARE @Programming TABLE (SessionId NVARCHAR(30), ItemLabel NVARCHAR(100), Question NVARCHAR(MAX), StarterCode NVARCHAR(MAX), TestCasesJson NVARCHAR(MAX));
 INSERT INTO @Programming (SessionId, ItemLabel, Question, StarterCode, TestCasesJson) VALUES
@@ -1145,16 +1143,42 @@ MERGE dbo.SessionProgrammingExercises AS target
 USING @Programming AS source ON target.SessionId = source.SessionId AND target.ItemLabel = source.ItemLabel
 WHEN MATCHED THEN UPDATE SET Question = source.Question, StarterCode = source.StarterCode, TestCasesJson = source.TestCasesJson, UpdatedAt = SYSUTCDATETIME()
 WHEN NOT MATCHED THEN INSERT (SessionId, ItemLabel, Question, StarterCode, TestCasesJson, UpdatedAt) VALUES (source.SessionId, source.ItemLabel, source.Question, source.StarterCode, source.TestCasesJson, SYSUTCDATETIME());
-DELETE target FROM dbo.SessionProgrammingExercises AS target WHERE target.SessionId IN (N'DSA-S2', N'DSA-S3') AND NOT EXISTS (SELECT 1 FROM @Programming AS source WHERE source.SessionId = target.SessionId AND source.ItemLabel = target.ItemLabel);
 
 DECLARE @Descriptive TABLE (SessionId NVARCHAR(30), ItemLabel NVARCHAR(100), QuestionsJson NVARCHAR(MAX));
 INSERT INTO @Descriptive (SessionId, ItemLabel, QuestionsJson) VALUES
 (CAST(N'DSA-S2' AS NVARCHAR(MAX)), CAST(N'Descriptive Assignment-1' AS NVARCHAR(MAX)), CAST(N'[{"questionLabel":"Question-1","answerLabel":"Answer-1","questionText":"Which keyword is used to establish an \"Is-a\" relationship in Java, and what is the specific term for this type of relationship?","answerText":"The keyword is `extends` (or `implements` for interfaces), and this type of relationship is called Inheritance.","testAnswerText":""},{"questionLabel":"Question-2","answerLabel":"Answer-2","questionText":"What type of class relationship is represented by a \"Library having many Book objects\", and why is it classified this way?","answerText":"It represents Aggregation. It is classified this way because it is a weak \"Has-a\" relationship where a reference variable of one class is a member of another, and the part (Book) can exist independently of the whole (Library).","testAnswerText":""},{"questionLabel":"Question-3","answerLabel":"Answer-3","questionText":"Explain the key difference in \"Lifecycle\" between Aggregation and Composition, and provide a specific example for each.","answerText":"In Aggregation, the part''s lifecycle is independent of the whole (weak \"Has-a\"), with the example being Department and Employee. In Composition, the part''s lifecycle depends on the whole (strong \"Has-a\"), meaning if the whole is destroyed, the parts are destroyed too, with the example being House and Room.","testAnswerText":""},{"questionLabel":"Question-4","answerLabel":"Answer-4","questionText":"What is the exact order of constructor execution when a child class is instantiated, and are private members of the parent class directly accessible in the subclass?","answerText":"The parent constructor runs first, and then the child constructor runs. Private members of the parent class are not directly accessible in the subclass.","testAnswerText":""},{"questionLabel":"Question-5","answerLabel":"Answer-5","questionText":"Analyze the following scenario using the standard relationship rules: A School uses a Printer to print documents, the School has multiple Department objects, and a ScienceTeacher is a type of Teacher. Identify the three specific class relationships present and justify each.","answerText":"Association (\"Uses\"): School uses Printer, as they have independent lifecycles and neither owns the other. Aggregation (\"Has-a\"): School has Department objects, as it involves a reference variable as a member where the part can exist independently of the whole. Inheritance (\"Is-a\"): ScienceTeacher is a Teacher, as the child class acquires the properties and behaviors of the parent class (implying the use of the `extends` keyword).","testAnswerText":""}]' AS NVARCHAR(MAX))),
 (CAST(N'DSA-S3' AS NVARCHAR(MAX)), CAST(N'Descriptive Assignment-1' AS NVARCHAR(MAX)), CAST(N'[{"questionLabel":"Question-1","answerLabel":"Answer-1","questionText":"What is the default value of an uninitialized element in an `int` array, and what is the correct syntax to access the size of an array named `arr`?","answerText":"The default value is `0`. The size is accessed using the property `arr.length` (without parentheses).","testAnswerText":""},{"questionLabel":"Question-2","answerLabel":"Answer-2","questionText":"If an array is created with `int[] arr = new int[5];`, what happens if the code tries to execute `System.out.println(arr[5]);`? Name the specific exception thrown and explain why it occurs.","answerText":"It throws an `ArrayIndexOutOfBoundsException` at runtime. This occurs because valid indexes for an array of size 5 are 0 to 4, and index 5 is out of bounds.","testAnswerText":""},{"questionLabel":"Question-3","answerLabel":"Answer-3","questionText":"Given the array `int[] arr = {2, 4, 6, 8};`, what is the output of `System.out.println(arr[arr[1] - 1]);`? Explain the step-by-step evaluation based on the tracing tips in the notes.","answerText":"The output is `6`. Step-by-step evaluation: First, work from the inside out and find `arr[1]`, which is `4`. Then subtract 1 to get the index `3`. Finally, evaluate `arr[3]`, which is `6`.","testAnswerText":""},{"questionLabel":"Question-4","answerLabel":"Answer-4","questionText":"According to the notes, why is it impossible to delete an element from an array \"in place\", and what is the standard \"two-pass approach\" used to solve \"remove element\" exercises?","answerText":"It is impossible because arrays in Java have a fixed size that cannot change after creation. The two-pass approach is: Pass 1 counts how many elements satisfy the condition to be kept (to create a new array of that exact size). Pass 2 copies the kept elements into the new array using a separate index.","testAnswerText":""},{"questionLabel":"Question-5","answerLabel":"Answer-5","questionText":"You are tasked with writing a method that finds the next 15 leap years starting from a given year. Based on the session notes, which loop structure (`for` or `while`) should you use and why? Additionally, provide the exact boolean condition used to check if a year is a leap year.","answerText":"You should use a `while` loop because you do not know how many years must be checked before finding exactly 15 matches (the number of iterations is unknown). The exact boolean condition is: `(year % 4 == 0 && year % 100 != 0) || (year % 400 == 0)`.","testAnswerText":""}]' AS NVARCHAR(MAX)));
-MERGE dbo.SessionDescriptiveAssignments AS target
-USING @Descriptive AS source ON target.SessionId = source.SessionId AND target.ItemLabel = source.ItemLabel
-WHEN MATCHED THEN UPDATE SET QuestionsJson = source.QuestionsJson, UpdatedAt = SYSUTCDATETIME()
-WHEN NOT MATCHED THEN INSERT (SessionId, ItemLabel, QuestionsJson, UpdatedAt) VALUES (source.SessionId, source.ItemLabel, source.QuestionsJson, SYSUTCDATETIME());
+DECLARE @DescriptiveRow INT = 1, @DescriptiveCount INT = (SELECT COUNT(*) FROM @Descriptive);
+DECLARE @DescriptiveSession NVARCHAR(30), @DescriptiveLabel NVARCHAR(100), @IncomingQuestions NVARCHAR(MAX), @CurrentQuestions NVARCHAR(MAX), @IncomingQuestion NVARCHAR(MAX);
+DECLARE @QuestionIndex INT, @QuestionCount INT, @NextQuestionNumber INT;
+WHILE @DescriptiveRow <= @DescriptiveCount
+BEGIN
+    SELECT @DescriptiveSession = SessionId, @DescriptiveLabel = ItemLabel, @IncomingQuestions = QuestionsJson FROM (SELECT ROW_NUMBER() OVER (ORDER BY SessionId, ItemLabel) AS RowNumber, * FROM @Descriptive) AS ordered WHERE RowNumber = @DescriptiveRow;
+    SET @CurrentQuestions = NULL;
+    SELECT @CurrentQuestions = QuestionsJson FROM dbo.SessionDescriptiveAssignments WHERE SessionId = @DescriptiveSession AND ItemLabel = @DescriptiveLabel;
+    IF @CurrentQuestions IS NULL
+        INSERT INTO dbo.SessionDescriptiveAssignments (SessionId, ItemLabel, QuestionsJson, UpdatedAt) VALUES (@DescriptiveSession, @DescriptiveLabel, @IncomingQuestions, SYSUTCDATETIME());
+    ELSE
+    BEGIN
+        SET @QuestionIndex = 0;
+        SET @QuestionCount = (SELECT COUNT(*) FROM OPENJSON(@IncomingQuestions));
+        SET @NextQuestionNumber = (SELECT COUNT(*) FROM OPENJSON(@CurrentQuestions)) + 1;
+        WHILE @QuestionIndex < @QuestionCount
+        BEGIN
+            SELECT @IncomingQuestion = [value] FROM OPENJSON(@IncomingQuestions) WHERE [key] = CONVERT(NVARCHAR(10), @QuestionIndex);
+            IF NOT EXISTS (SELECT 1 FROM OPENJSON(@CurrentQuestions) WHERE JSON_VALUE([value], '$.questionText') = JSON_VALUE(@IncomingQuestion, '$.questionText'))
+            BEGIN
+                SET @IncomingQuestion = JSON_MODIFY(@IncomingQuestion, '$.questionLabel', CONCAT('Question-', @NextQuestionNumber));
+                SET @IncomingQuestion = JSON_MODIFY(@IncomingQuestion, '$.answerLabel', CONCAT('Answer-', @NextQuestionNumber));
+                SET @CurrentQuestions = JSON_MODIFY(@CurrentQuestions, 'append $', JSON_QUERY(@IncomingQuestion));
+                SET @NextQuestionNumber = @NextQuestionNumber + 1;
+            END;
+            SET @QuestionIndex = @QuestionIndex + 1;
+        END;
+        UPDATE dbo.SessionDescriptiveAssignments SET QuestionsJson = @CurrentQuestions, UpdatedAt = SYSUTCDATETIME() WHERE SessionId = @DescriptiveSession AND ItemLabel = @DescriptiveLabel;
+    END;
+    SET @DescriptiveRow = @DescriptiveRow + 1;
+END;
 COMMIT TRANSACTION;
 
 SELECT SessionId, LEN(ContentHtml) AS NotesLength FROM dbo.SessionNotes WHERE SessionId IN (N'DSA-S2', N'DSA-S3');
