@@ -746,6 +746,21 @@ public sealed class PortalRepository
         return rows.FirstOrDefault() ?? new ProgrammingExerciseDto(itemLabel, string.Empty, string.Empty, new());
     }
 
+    public async Task<List<ProgrammingExerciseDto>> GetProgrammingExercisesAsync(string sessionId)
+    {
+        await EnsureProgrammingExercisesTableAsync();
+        return await QueryAsync(@"
+            SELECT ItemLabel, Question, ISNULL(StarterCode,'') StarterCode, TestCasesJson
+            FROM SessionProgrammingExercises
+            WHERE SessionId=@SessionId
+            ORDER BY ItemLabel", reader => new ProgrammingExerciseDto(
+                reader.GetString("ItemLabel"), reader.GetString("Question"), reader.GetString("StarterCode"),
+                JsonSerializer.Deserialize<List<ProgrammingTestCaseDto>>(
+                    reader.GetString("TestCasesJson"),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new()),
+            new SqlParameter("@SessionId", sessionId));
+    }
+
     public async Task SaveProgrammingExerciseAsync(string sessionId, ProgrammingExerciseDto exercise)
     {
         await EnsureProgrammingExercisesTableAsync();

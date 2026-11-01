@@ -462,6 +462,10 @@ public sealed class PortalDataController : ControllerBase
     public async Task<IActionResult> GetProgrammingExercise(string sessionId, string itemLabel) =>
         Ok(await _repository.GetProgrammingExerciseAsync(sessionId, itemLabel));
 
+    [HttpGet("sessions/{sessionId}/programming-exercises")]
+    public async Task<IActionResult> GetProgrammingExercises(string sessionId) =>
+        Ok(await _repository.GetProgrammingExercisesAsync(sessionId));
+
     [HttpPut("sessions/{sessionId}/programming-exercises/{itemLabel}")]
     public async Task<IActionResult> SaveProgrammingExercise(string sessionId, string itemLabel, [FromBody] ProgrammingExerciseDto dto)
     {
