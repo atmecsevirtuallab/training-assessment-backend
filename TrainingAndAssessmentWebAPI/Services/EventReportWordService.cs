@@ -48,6 +48,11 @@ public sealed class EventReportWordService(IWebHostEnvironment environment)
                 ["Certificates Uploaded to the Portal"] = data.CertificatesUploaded ? "Yes" : "No",
                 ["Team and Event Photos Uploaded to the Portal"] = data.PhotosUploaded ? "Yes" : "No"
             });
+            ApplyTimesNewRoman(body.Descendants<Paragraph>());
+            foreach (var header in main.HeaderParts)
+                if (header.Header is not null) ApplyTimesNewRoman(header.Header.Descendants<Paragraph>());
+            foreach (var footer in main.FooterParts)
+                if (footer.Footer is not null) ApplyTimesNewRoman(footer.Footer.Descendants<Paragraph>());
 
             var settingsPart = main.DocumentSettingsPart ?? main.AddNewPart<DocumentSettingsPart>();
             settingsPart.Settings ??= new Settings();
@@ -92,9 +97,14 @@ public sealed class EventReportWordService(IWebHostEnvironment environment)
 
     private static void SetCellText(TableCell cell, string value)
     {
-        var paragraph = cell.Elements<Paragraph>().FirstOrDefault();
-        if (paragraph is null) { paragraph = new Paragraph(); cell.AppendChild(paragraph); }
-        SetParagraphText(paragraph, value);
+        var cellProperties = cell.TableCellProperties?.CloneNode(true);
+        var paragraphProperties = cell.Elements<Paragraph>().FirstOrDefault()?.ParagraphProperties?.CloneNode(true);
+        cell.RemoveAllChildren();
+        if (cellProperties is not null) cell.AppendChild(cellProperties);
+        var paragraph = new Paragraph();
+        if (paragraphProperties is not null) paragraph.AppendChild(paragraphProperties);
+        paragraph.AppendChild(new Run(new Text(value ?? string.Empty) { Space = DocumentFormat.OpenXml.SpaceProcessingModeValues.Preserve }));
+        cell.AppendChild(paragraph);
     }
 
     private static void SetParagraphText(Paragraph paragraph, string value)
@@ -106,6 +116,15 @@ public sealed class EventReportWordService(IWebHostEnvironment environment)
     }
 
     private static string TextOf(Paragraph paragraph) => string.Concat(paragraph.Descendants<Text>().Select(t => t.Text));
+    private static void ApplyTimesNewRoman(IEnumerable<Paragraph> paragraphs)
+    {
+        foreach (var paragraph in paragraphs)
+            foreach (var run in paragraph.Descendants<Run>())
+            {
+                var properties = run.RunProperties ?? run.PrependChild(new RunProperties());
+                properties.RunFonts = new RunFonts { Ascii = "Times New Roman", HighAnsi = "Times New Roman", ComplexScript = "Times New Roman", EastAsia = "Times New Roman" };
+            }
+    }
     private static string Normalize(string value) => string.Join(" ", value.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
     private static string FormatDates(DateTime? from, DateTime? to) => from.HasValue && to.HasValue
         ? $"{from.Value.ToString("d/M/yyyy", CultureInfo.InvariantCulture)} - {to.Value.ToString("d/M/yyyy", CultureInfo.InvariantCulture)}"
