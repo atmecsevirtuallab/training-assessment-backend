@@ -13,3 +13,5 @@ public record CoordinatorTeamUpdateRequest(int EventId, string Category, string 
 public record CoordinatorPostEventUpdateRequest(string PostEventStatus, DateTime? FromDate, DateTime? ToDate, string PrizeDetails, string NonParticipationReason);
 public record EventFreezeRequest(bool IsFrozen);
 public record WinningTeamRequest(string SocialMediaUrl);
+public sealed record ReportMemberData(string Name, string USN, string Semester, string Mobile);
+public sealed record ReportTeamData(string TeamNumber, string EventName, string EventType, string Category, DateTime? EventFrom, DateTime? EventTo, string ApprovalStatus, string Mentor, string ParticipationStatus, string PrizeDetails, bool CertificatesUploaded, bool PhotosUploaded, List<ReportMemberData> Members);

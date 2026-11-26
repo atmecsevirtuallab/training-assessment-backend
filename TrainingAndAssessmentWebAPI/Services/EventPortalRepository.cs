@@ -163,6 +163,29 @@ WHEN NOT MATCHED THEN INSERT(MentorName,Designation,IsActive) VALUES(source.Ment
     public async Task ChangePassword(int id,string old,string next){var h=(string?)await Scalar("SELECT PasswordHash FROM EventTeams WHERE TeamId=@id",new SqlParameter("@id",id));if(!PasswordSecurity.Verify(old,h)||next.Length<8)throw new ArgumentException("Current password is incorrect or new password is too short.");await Exec("UPDATE EventTeams SET PasswordHash=@p,CredentialCipher=@x,MustChangePassword=0 WHERE TeamId=@id",new SqlParameter("@p",PasswordSecurity.Hash(next)),new SqlParameter("@x",ProtectCredential(next)),new SqlParameter("@id",id));}
     public async Task<object> SaveFile(int teamId,string type,string description,IFormFile file){if(string.IsNullOrWhiteSpace(description))throw new ArgumentException("Describe the file before uploading it.");var allowed=type=="Certificate"&&file.ContentType=="application/pdf"&&file.Length<=10_000_000||type=="Photo"&&new[]{"image/jpeg","image/png","image/webp"}.Contains(file.ContentType)&&file.Length<=5_000_000;if(!allowed)throw new ArgumentException("Invalid file type or size.");var count=Convert.ToInt32(await Scalar("SELECT COUNT(*) FROM EventFiles WHERE TeamId=@t AND FileType=@y",new SqlParameter("@t",teamId),new SqlParameter("@y",type))??0);if(count>=10)throw new ArgumentException($"A maximum of ten {(type=="Certificate"?"certificate PDFs":"photos")} is allowed.");await using var memory=new MemoryStream();await file.CopyToAsync(memory);var id=Guid.NewGuid();await Exec("INSERT EventFiles(FileId,TeamId,FileType,OriginalName,ContentType,SizeBytes,FileData,Description) VALUES(@id,@t,@y,@o,@c,@z,@d,@desc)",new SqlParameter("@id",id),new SqlParameter("@t",teamId),new SqlParameter("@y",type),new SqlParameter("@o",Path.GetFileName(file.FileName)),new SqlParameter("@c",file.ContentType),new SqlParameter("@z",file.Length),new SqlParameter("@d",SqlDbType.VarBinary,-1){Value=memory.ToArray()},new SqlParameter("@desc",description.Trim()));return new{fileId=id,fileType=type,fileName=file.FileName,description=description.Trim()};}
     public async Task<(byte[] Data,string Name,string ContentType)?> File(Guid id,int principalId,bool coordinator){var sql=coordinator?"SELECT FileData,OriginalName,ContentType FROM EventFiles WHERE FileId=@id":"SELECT FileData,OriginalName,ContentType FROM EventFiles WHERE FileId=@id AND TeamId=@t";var rows=await Query(sql,r=>((byte[])r[0],r.GetString(1),r.GetString(2)),new SqlParameter("@id",id),new SqlParameter("@t",principalId));return rows.Count==0?null:rows[0];}
+    public async Task<ReportTeamData?> ReportData(int teamId)
+    {
+        const string sql = """
+SELECT t.TeamNumber,e.EventName,e.EventType,t.Category,e.EventFrom,e.EventTo,t.ApprovalStatus,
+       t.Mentor,t.PostEventStatus,t.PrizeDetails,
+       CASE WHEN EXISTS(SELECT 1 FROM EventFiles f WHERE f.TeamId=t.TeamId AND f.FileType='Certificate') THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END CertificatesUploaded,
+       CASE WHEN EXISTS(SELECT 1 FROM EventFiles f WHERE f.TeamId=t.TeamId AND f.FileType='Photo') THEN CAST(1 AS BIT) ELSE CAST(0 AS BIT) END PhotosUploaded,
+       COALESCE((SELECT m.Name,m.USN,m.Semester,m.Mobile FROM EventTeamMembers m WHERE m.TeamId=t.TeamId ORDER BY m.IsLeader DESC,m.MemberId FOR JSON PATH),'[]') Members
+FROM EventTeams t JOIN ExternalEvents e ON e.EventId=t.EventId
+WHERE t.TeamId=@id AND t.IsDeleted=0
+  AND t.PostEventStatus IN ('Participated','Participated and Won the Competition')
+  AND EXISTS(SELECT 1 FROM EventFiles f WHERE f.TeamId=t.TeamId AND f.FileType='Certificate')
+""";
+        var rows = await Query(sql, r => new ReportTeamData(
+            r.GetString(0), r.GetString(1), r.IsDBNull(2) ? "" : r.GetString(2), r.IsDBNull(3) ? "" : r.GetString(3),
+            r.IsDBNull(4) ? null : r.GetDateTime(4), r.IsDBNull(5) ? null : r.GetDateTime(5),
+            r.IsDBNull(6) ? "" : r.GetString(6), r.IsDBNull(7) ? "" : r.GetString(7),
+            r.IsDBNull(8) ? "" : r.GetString(8), r.IsDBNull(9) ? "" : r.GetString(9),
+            r.GetBoolean(10), r.GetBoolean(11),
+            System.Text.Json.JsonSerializer.Deserialize<List<ReportMemberData>>(r.GetString(12)) ?? []),
+            new SqlParameter("@id", teamId));
+        return rows.FirstOrDefault();
+    }
     public async Task<bool> IsFrozen(int id)=>Convert.ToBoolean(await Scalar("SELECT IsFrozen FROM EventTeams WHERE TeamId=@id",new SqlParameter("@id",id))??false);
     public Task<int> SetFrozen(int id,bool isFrozen)=>Exec("UPDATE EventTeams SET IsFrozen=@f,VerifiedAt=CASE WHEN @f=1 THEN SYSUTCDATETIME() ELSE VerifiedAt END,UpdatedAt=SYSUTCDATETIME() WHERE TeamId=@id",new("@f",isFrozen),new("@id",id));
     static string Hash(string x)=>Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(x)));
