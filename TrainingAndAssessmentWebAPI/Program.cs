@@ -1,6 +1,10 @@
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Data.SqlClient;
+using System.Data;
+using System.Security.Cryptography;
+using System.Text.Json;
 using TrainingAndAssessmentDataAccessLayer;
+using TrainingAndAssessmentWebAPI.Models;
 using TrainingAndAssessmentWebAPI.Services;
 using TrainingAndAssessmentWebAPI.Hubs;
 
@@ -93,6 +97,7 @@ BEGIN
         QuestionsJson NVARCHAR(MAX) NOT NULL,
         MaximumScore INT NOT NULL,
         IsResultsPublished BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsResultsPublished DEFAULT 0,
+        IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0,
         Status NVARCHAR(20) NOT NULL CONSTRAINT DF_PortalQuizzes_Status DEFAULT 'Scheduled',
         CONSTRAINT UQ_PortalQuizzes_QuizKey UNIQUE (QuizKey)
     );
@@ -101,6 +106,8 @@ IF COL_LENGTH(N'dbo.PortalQuizzes', N'DurationMinutes') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD DurationMinutes INT NOT NULL CONSTRAINT DF_PortalQuizzes_DurationMinutes DEFAULT 30 WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsResultsPublished') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD IsResultsPublished BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsResultsPublished DEFAULT 0 WITH VALUES;
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsArchived') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0 WITH VALUES;
 IF OBJECT_ID(N'dbo.PortalQuizAttempts', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.PortalQuizAttempts
@@ -126,6 +133,48 @@ IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'Department') IS NULL
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'IsBlacklisted') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0 WITH VALUES;", quizSchemaConnection);
                 quizSchemaCommand.ExecuteNonQuery();
+
+                var seedPath = Path.Combine(AppContext.BaseDirectory, "Data", "FirstQuizSeed.json");
+                if (File.Exists(seedPath))
+                {
+                    var seedQuestions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(File.ReadAllText(seedPath),
+                        new JsonSerializerOptions(JsonSerializerDefaults.Web)) ?? [];
+                    if (seedQuestions.Count == 50)
+                    {
+                        using var transaction = quizSchemaConnection.BeginTransaction(IsolationLevel.Serializable);
+                        using var existingSeed = new SqlCommand("SELECT COUNT(1) FROM dbo.PortalQuizzes WITH (UPDLOCK,HOLDLOCK) WHERE Title=@title AND TargetAudience=@audience", quizSchemaConnection, transaction);
+                        existingSeed.Parameters.Add(new SqlParameter("@title", System.Data.SqlDbType.NVarChar, 200) { Value = "OOP with Java - 1BCS302" });
+                        existingSeed.Parameters.Add(new SqlParameter("@audience", System.Data.SqlDbType.NVarChar, 200) { Value = "3rd CSE Students" });
+                        if (Convert.ToInt32(existingSeed.ExecuteScalar()) == 0)
+                        {
+                            string seedKey;
+                            do
+                            {
+                                seedKey = RandomNumberGenerator.GetInt32(100000, 1000000).ToString();
+                                using var keyCheck = new SqlCommand("SELECT COUNT(1) FROM dbo.PortalQuizzes WHERE QuizKey=@key", quizSchemaConnection, transaction);
+                                keyCheck.Parameters.Add(new SqlParameter("@key", System.Data.SqlDbType.NVarChar, 12) { Value = seedKey });
+                                if (Convert.ToInt32(keyCheck.ExecuteScalar()) == 0) break;
+                            } while (true);
+
+                            using var insertSeed = new SqlCommand(@"INSERT INTO dbo.PortalQuizzes
+(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
+VALUES(@key,@title,@createdBy,@audience,@starts,@ends,60,@questions,50,'Scheduled');", quizSchemaConnection, transaction);
+                            insertSeed.Parameters.Add(new SqlParameter("@key", System.Data.SqlDbType.NVarChar, 12) { Value = seedKey });
+                            insertSeed.Parameters.Add(new SqlParameter("@title", System.Data.SqlDbType.NVarChar, 200) { Value = "OOP with Java - 1BCS302" });
+                            insertSeed.Parameters.Add(new SqlParameter("@createdBy", System.Data.SqlDbType.NVarChar, 150) { Value = "Quiz Coordinator" });
+                            insertSeed.Parameters.Add(new SqlParameter("@audience", System.Data.SqlDbType.NVarChar, 200) { Value = "3rd CSE Students" });
+                            insertSeed.Parameters.Add(new SqlParameter("@starts", System.Data.SqlDbType.DateTime2) { Value = new DateTime(2026, 12, 28, 5, 30, 0, DateTimeKind.Utc) });
+                            insertSeed.Parameters.Add(new SqlParameter("@ends", System.Data.SqlDbType.DateTime2) { Value = new DateTime(2026, 12, 28, 11, 30, 0, DateTimeKind.Utc) });
+                            insertSeed.Parameters.Add(new SqlParameter("@questions", System.Data.SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(seedQuestions, new JsonSerializerOptions(JsonSerializerDefaults.Web)) });
+                            insertSeed.ExecuteNonQuery();
+                        }
+                        transaction.Commit();
+                    }
+                    else
+                    {
+                        app.Logger.LogWarning("OOP Java quiz seed was skipped because the question bank did not contain exactly 50 questions.");
+                    }
+                }
             }
             catch (Exception ex)
             {

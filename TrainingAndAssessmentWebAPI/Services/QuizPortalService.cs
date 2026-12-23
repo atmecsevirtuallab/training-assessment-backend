@@ -41,16 +41,17 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
     {
         var createdBy = await RequireFacultyAsync(accountId, loginHistoryId);
         if (schedule.ScheduledEndAt <= schedule.ScheduledStartAt) throw new ArgumentException("The end time must be after the start time.");
+        if (schedule.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
         var key = await ValidateRequestedKeyAsync(schedule.QuizKey);
-        string title; string audience; string questionsJson; int maximumScore; int durationMinutes;
+        string title; string audience; string questionsJson; int maximumScore;
         await using (var connection = new SqlConnection(_connectionString))
         {
             await connection.OpenAsync();
-            await using var command = new SqlCommand("SELECT Title,TargetAudience,QuestionsJson,MaximumScore,DurationMinutes FROM dbo.PortalQuizzes WHERE QuizId=@id", connection);
+            await using var command = new SqlCommand("SELECT Title,TargetAudience,QuestionsJson,MaximumScore FROM dbo.PortalQuizzes WHERE QuizId=@id AND IsArchived=0", connection);
             command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
             await using var reader = await command.ExecuteReaderAsync();
             if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz not found.");
-            title = reader.GetString(0); audience = reader.GetString(1); questionsJson = reader.GetString(2); maximumScore = reader.GetInt32(3); durationMinutes = reader.GetInt32(4);
+            title = reader.GetString(0); audience = reader.GetString(1); questionsJson = reader.GetString(2); maximumScore = reader.GetInt32(3);
         }
         const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
 VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@maximumScore,'Scheduled'); SELECT CAST(SCOPE_IDENTITY() AS INT);";
@@ -63,7 +64,7 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@ma
         insert.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = audience });
         insert.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = schedule.ScheduledStartAt.ToUniversalTime() });
         insert.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = schedule.ScheduledEndAt.ToUniversalTime() });
-        insert.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = durationMinutes });
+        insert.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = schedule.DurationMinutes });
         insert.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = questionsJson });
         insert.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = maximumScore });
         var newId = Convert.ToInt32(await insert.ExecuteScalarAsync());
@@ -74,10 +75,10 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@ma
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         const string sql = @"SELECT q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes,
-(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy) AS UsageFrequency,
+(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy AND q2.IsArchived=0) AS UsageFrequency,
 COUNT(a.AttemptId) AS AttemptCount,COALESCE(AVG(CAST(a.Score AS DECIMAL(10,2))),0) AS AverageScore
 FROM dbo.PortalQuizzes q LEFT JOIN dbo.PortalQuizAttempts a ON a.QuizId=q.QuizId
-WHERE (@quizId IS NULL OR q.QuizId=@quizId)
+WHERE q.IsArchived=0 AND (@quizId IS NULL OR q.QuizId=@quizId)
         GROUP BY q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes
 ORDER BY q.CreatedAt DESC;";
         var result = new List<PortalQuizListItemDto>();
@@ -99,6 +100,62 @@ ORDER BY q.CreatedAt DESC;";
         return result;
     }
 
+    public async Task<PortalQuizEditDto> GetEditableAsync(int quizId, string accountId, long loginHistoryId)
+    {
+        _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        const string sql = "SELECT Title,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson FROM dbo.PortalQuizzes WHERE QuizId=@id AND IsArchived=0";
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+        await using var reader = await command.ExecuteReaderAsync();
+        if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz not found.");
+        return new PortalQuizEditDto(quizId, reader.GetString(0), reader.GetString(1),
+            DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc), DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc),
+            reader.GetInt32(4), JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(5), JsonOptions) ?? []);
+    }
+
+    public async Task UpdateAsync(int quizId, string accountId, long loginHistoryId, UpdatePortalQuizDto dto)
+    {
+        _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.TargetAudience))
+            throw new ArgumentException("Quiz title and target audience are required.");
+        if (dto.ScheduledEndAt <= dto.ScheduledStartAt) throw new ArgumentException("Quiz end time must be after its start time.");
+        if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
+        if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
+        ValidateQuestions(dto.Questions);
+        var sql = @"UPDATE dbo.PortalQuizzes
+SET Title=@title,TargetAudience=@audience,ScheduledStartAt=@startAt,ScheduledEndAt=@endAt,DurationMinutes=@duration,
+    QuestionsJson=@questions,MaximumScore=@maximumScore
+WHERE QuizId=@id AND IsArchived=0 AND NOT EXISTS(SELECT 1 FROM dbo.PortalQuizAttempts WHERE QuizId=@id);";
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add(new SqlParameter("@title", SqlDbType.NVarChar, 200) { Value = dto.Title.Trim() });
+        command.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = dto.TargetAudience.Trim() });
+        command.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = dto.ScheduledStartAt.ToUniversalTime() });
+        command.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = dto.ScheduledEndAt.ToUniversalTime() });
+        command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = dto.DurationMinutes });
+        command.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(dto.Questions, JsonOptions) });
+        command.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = dto.Questions.Sum(question => question.Marks) });
+        command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+        if (await command.ExecuteNonQueryAsync() == 1) return;
+        await using var exists = new SqlCommand("SELECT CASE WHEN EXISTS(SELECT 1 FROM dbo.PortalQuizzes WHERE QuizId=@id AND IsArchived=0) THEN 1 ELSE 0 END", connection);
+        exists.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+        if (Convert.ToInt32(await exists.ExecuteScalarAsync()) == 0) throw new KeyNotFoundException("Quiz not found.");
+        throw new InvalidOperationException("A quiz with student attempts cannot be edited. Schedule a new run instead.");
+    }
+
+    public async Task ArchiveAsync(int quizId, string accountId, long loginHistoryId)
+    {
+        _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("UPDATE dbo.PortalQuizzes SET IsArchived=1 WHERE QuizId=@id AND IsArchived=0", connection);
+        command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+        if (await command.ExecuteNonQueryAsync() != 1) throw new KeyNotFoundException("Quiz not found.");
+    }
+
     public async Task<PortalQuizAttemptDto> JoinAsync(JoinPortalQuizDto dto)
     {
         if (string.IsNullOrWhiteSpace(dto.QuizKey) || string.IsNullOrWhiteSpace(dto.Name) || string.IsNullOrWhiteSpace(dto.Usn)
@@ -109,7 +166,7 @@ ORDER BY q.CreatedAt DESC;";
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         try
         {
-            const string lookup = "SELECT QuizId,Title,QuestionsJson,ScheduledStartAt,ScheduledEndAt,DurationMinutes FROM dbo.PortalQuizzes WHERE QuizKey=@key";
+            const string lookup = "SELECT QuizId,Title,QuestionsJson,ScheduledStartAt,ScheduledEndAt,DurationMinutes FROM dbo.PortalQuizzes WHERE QuizKey=@key AND IsArchived=0";
             int quizId; string title; string questionsJson; DateTime starts; DateTime ends; DateTime startedAt; int durationMinutes;
             await using (var command = new SqlCommand(lookup, connection, transaction))
             {
@@ -241,7 +298,7 @@ WHERE AttemptId=@attemptId AND SubmittedAt IS NULL AND IsBlacklisted=0";
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         const string sql = @"SELECT a.AttemptId,a.Name,a.Usn,a.Semester,a.Section,a.SubmittedAt,a.IsBlacklisted,a.AnswersJson,q.QuestionsJson
-FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId WHERE a.QuizId=@quizId ORDER BY a.Name";
+FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId WHERE a.QuizId=@quizId AND q.IsArchived=0 ORDER BY a.Name";
         var result = new List<PortalQuizLiveParticipantDto>();
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -297,7 +354,7 @@ FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizI
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
-        await using var command = new SqlCommand("UPDATE dbo.PortalQuizzes SET IsResultsPublished=@published WHERE QuizId=@quizId", connection);
+        await using var command = new SqlCommand("UPDATE dbo.PortalQuizzes SET IsResultsPublished=@published WHERE QuizId=@quizId AND IsArchived=0", connection);
         command.Parameters.Add(new SqlParameter("@published", SqlDbType.Bit) { Value = published });
         command.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
         if (await command.ExecuteNonQueryAsync() != 1) throw new KeyNotFoundException("Quiz not found.");
@@ -311,9 +368,9 @@ FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizI
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
         const string sql = @"SELECT q.QuizId,q.Title,q.ScheduledStartAt,q.ScheduledEndAt,q.MaximumScore,q.IsResultsPublished
-FROM dbo.PortalQuizzes q WHERE q.QuizKey=@key;
-SELECT COUNT(1),COALESCE(MAX(Score),0) FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.PortalQuizzes WHERE QuizKey=@key) AND SubmittedAt IS NOT NULL;
-SELECT Score FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.PortalQuizzes WHERE QuizKey=@key) AND Usn=@usn AND LOWER(LTRIM(RTRIM(Name)))=LOWER(LTRIM(RTRIM(@name))) AND SubmittedAt IS NOT NULL;";
+FROM dbo.PortalQuizzes q WHERE q.QuizKey=@key AND q.IsArchived=0;
+SELECT COUNT(1),COALESCE(MAX(Score),0) FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.PortalQuizzes WHERE QuizKey=@key AND IsArchived=0) AND SubmittedAt IS NOT NULL;
+SELECT Score FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.PortalQuizzes WHERE QuizKey=@key AND IsArchived=0) AND Usn=@usn AND LOWER(LTRIM(RTRIM(Name)))=LOWER(LTRIM(RTRIM(@name))) AND SubmittedAt IS NOT NULL;";
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@key", SqlDbType.NVarChar, 12) { Value = quizKey.Trim().ToUpperInvariant() });
         command.Parameters.Add(new SqlParameter("@usn", SqlDbType.NVarChar, 30) { Value = usn.Trim().ToUpperInvariant() });
@@ -391,7 +448,12 @@ AND a.Status='Active' AND r.RoleName IN ('Trainer','HOD','Admin')";
         if (dto.ScheduledEndAt <= dto.ScheduledStartAt) throw new ArgumentException("Quiz end time must be after its start time.");
         if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
         if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
-        foreach (var question in dto.Questions)
+        ValidateQuestions(dto.Questions);
+    }
+
+    private static void ValidateQuestions(List<QuizQuestionDto> questions)
+    {
+        foreach (var question in questions)
         {
             if (string.IsNullOrWhiteSpace(question.QuestionText) || question.Options.Count < 2 || question.Options.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("Each question needs text and at least two non-empty options.");

@@ -1,0 +1,752 @@
+[
+  {
+    "questionLabel": "Question 1",
+    "questionText": "Which of the following is a fundamental principle of Object-Oriented Programming?",
+    "options": [
+      "Compilation",
+      "Encapsulation",
+      "Interpretation",
+      "Linking"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 2",
+    "questionText": "Which of the following is not a primitive data type in Java?",
+    "options": [
+      "int",
+      "float",
+      "String",
+      "char"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 3",
+    "questionText": "What is the default value of a boolean instance variable in Java?",
+    "options": [
+      "true",
+      "false",
+      "0",
+      "null"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 4",
+    "questionText": "Which operator is used to compare two values for equality in Java?",
+    "options": [
+      "=",
+      "==",
+      "!=",
+      "equals"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 5",
+    "questionText": "What is the output of the following code?\nint a = 10;\nint b = 3;\nSystem.out.println(a / b);",
+    "options": [
+      "3.33",
+      "3",
+      "4",
+      "3.0"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 6",
+    "questionText": "Which statement is used to terminate a loop immediately?",
+    "options": [
+      "continue",
+      "return",
+      "break",
+      "exit"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 7",
+    "questionText": "Which loop executes its body at least once?",
+    "options": [
+      "for",
+      "while",
+      "do-while",
+      "for-each"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 8",
+    "questionText": "Which operator is known as the conditional or ternary operator?",
+    "options": [
+      "&&",
+      "?:",
+      "||",
+      "++"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 9",
+    "questionText": "Which of the following is used to iterate through an array without explicitly using an index?",
+    "options": [
+      "while loop",
+      "do-while loop",
+      "for-each loop",
+      "switch statement"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 10",
+    "questionText": "What is the output of the following code?\nint x = 5;\nif (x > 3)\nSystem.out.println(\"Java\");\nelse\nSystem.out.println(\"Python\");",
+    "options": [
+      "Python",
+      "Java",
+      "5",
+      "Compilation error"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 11",
+    "questionText": "Which keyword is used to create an object in Java?",
+    "options": [
+      "class",
+      "new",
+      "this",
+      "create"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 12",
+    "questionText": "A class in Java is a:",
+    "options": [
+      "Collection of methods only",
+      "Blueprint for creating objects",
+      "Collection of variables only",
+      "Looping structure"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 13",
+    "questionText": "Which method is automatically called when an object is created?",
+    "options": [
+      "main()",
+      "run()",
+      "Constructor",
+      "finalize()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 14",
+    "questionText": "What is the purpose of the this keyword in Java?",
+    "options": [
+      "To create a new class",
+      "To refer to the current object",
+      "To call a static method",
+      "To terminate a program"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 15",
+    "questionText": "Which of the following is an example of method overloading?",
+    "options": [
+      "Same method name with different parameter lists",
+      "Same method name in different packages only",
+      "Different method names with same parameters",
+      "Replacing a constructor with a method"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 0,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 16",
+    "questionText": "Which keyword is used to declare a class-level variable shared by all objects?",
+    "options": [
+      "final",
+      "private",
+      "static",
+      "public"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 17",
+    "questionText": "Which keyword prevents a variable from being reassigned after initialization?",
+    "options": [
+      "static",
+      "final",
+      "this",
+      "super"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 18",
+    "questionText": "What is recursion in Java?",
+    "options": [
+      "A method calling another class",
+      "A method calling itself",
+      "Creating multiple objects",
+      "Executing a loop indefinitely"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 19",
+    "questionText": "Which access modifier provides the widest accessibility?",
+    "options": [
+      "private",
+      "protected",
+      "default",
+      "public"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 3,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 20",
+    "questionText": "Which of the following is true about a constructor?",
+    "options": [
+      "It must have a return type.",
+      "It has the same name as the class.",
+      "It must be declared static.",
+      "It cannot accept parameters."
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 21",
+    "questionText": "Which keyword is used to inherit a class in Java?",
+    "options": [
+      "implements",
+      "extends",
+      "inherits",
+      "super"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 22",
+    "questionText": "Which keyword is used to refer to the immediate parent class object?",
+    "options": [
+      "this",
+      "parent",
+      "super",
+      "extends"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 23",
+    "questionText": "Which type of inheritance is not directly supported through classes in Java?",
+    "options": [
+      "Single inheritance",
+      "Multilevel inheritance",
+      "Hierarchical inheritance",
+      "Multiple inheritance"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 3,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 24",
+    "questionText": "What is method overriding?",
+    "options": [
+      "Defining multiple methods with different parameters",
+      "Redefining a parent class method in a subclass",
+      "Defining a method inside another method",
+      "Declaring a method as static"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 25",
+    "questionText": "Which concept allows a parent class reference to refer to a child class object and invoke an overridden method at runtime?",
+    "options": [
+      "Method overloading",
+      "Dynamic method dispatch",
+      "Constructor overloading",
+      "Data conversion"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 26",
+    "questionText": "Which keyword is used to declare an abstract class?",
+    "options": [
+      "static",
+      "final",
+      "abstract",
+      "interface"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 27",
+    "questionText": "Which keyword is used by a class to implement an interface?",
+    "options": [
+      "extends",
+      "implements",
+      "interface",
+      "import"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 28",
+    "questionText": "Which keyword is used to make a class or interface available from another package?",
+    "options": [
+      "package",
+      "import",
+      "public",
+      "include"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 29",
+    "questionText": "Which of the following methods can be declared in a Java interface?",
+    "options": [
+      "Default methods",
+      "Static methods",
+      "Private methods",
+      "All of the above"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 3,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 30",
+    "questionText": "Which class is the ultimate superclass of all Java classes?",
+    "options": [
+      "String",
+      "System",
+      "Object",
+      "Class"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 31",
+    "questionText": "Which keyword is used to handle exceptions in Java?",
+    "options": [
+      "try",
+      "catch",
+      "throw",
+      "All of the above"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 3,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 32",
+    "questionText": "Which block contains the code that may generate an exception?",
+    "options": [
+      "catch",
+      "finally",
+      "try",
+      "throw"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 33",
+    "questionText": "Which block is generally executed whether an exception occurs or not?",
+    "options": [
+      "try",
+      "catch",
+      "finally",
+      "throws"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 34",
+    "questionText": "Which keyword is used to explicitly throw an exception?",
+    "options": [
+      "throws",
+      "throw",
+      "catch",
+      "finally"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 35",
+    "questionText": "Which keyword is used in a method declaration to indicate exceptions that may be propagated to the caller?",
+    "options": [
+      "throw",
+      "throws",
+      "try",
+      "catch"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 36",
+    "questionText": "Which method is used to begin the execution of a new thread?",
+    "options": [
+      "run()",
+      "execute()",
+      "start()",
+      "init()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 37",
+    "questionText": "Which method contains the task performed by a thread?",
+    "options": [
+      "start()",
+      "run()",
+      "main()",
+      "join()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 38",
+    "questionText": "Which method is used to check whether a thread is still alive?",
+    "options": [
+      "isAlive()",
+      "isRunning()",
+      "check()",
+      "active()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 0,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 39",
+    "questionText": "Which method makes one thread wait until another thread completes its execution?",
+    "options": [
+      "sleep()",
+      "wait()",
+      "join()",
+      "stop()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 40",
+    "questionText": "Which method is used to obtain the current state of a thread?",
+    "options": [
+      "getPriority()",
+      "getState()",
+      "isAlive()",
+      "currentThread()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 41",
+    "questionText": "Which keyword is used to define an enumeration in Java?",
+    "options": [
+      "enum",
+      "enumerate",
+      "final",
+      "class"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 0,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 42",
+    "questionText": "Which method returns an array containing all constants of an enum?",
+    "options": [
+      "getValues()",
+      "values()",
+      "valueOf()",
+      "getEnum()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 43",
+    "questionText": "Which method converts a string into its corresponding enum constant?",
+    "options": [
+      "values()",
+      "toString()",
+      "valueOf()",
+      "parse()"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 44",
+    "questionText": "Which wrapper class corresponds to the primitive type int?",
+    "options": [
+      "Float",
+      "Integer",
+      "Character",
+      "Boolean"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 45",
+    "questionText": "Which wrapper class corresponds to the primitive type char?",
+    "options": [
+      "String",
+      "Character",
+      "Char",
+      "Integer"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 46",
+    "questionText": "What is autoboxing in Java?",
+    "options": [
+      "Converting an object into a primitive type automatically",
+      "Converting a primitive value into its corresponding wrapper object automatically",
+      "Converting a string into an integer",
+      "Converting one class into another"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 47",
+    "questionText": "What is unboxing in Java?",
+    "options": [
+      "Converting a primitive value into an object",
+      "Converting a wrapper object into its corresponding primitive value automatically",
+      "Creating an enum",
+      "Creating a generic class"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 48",
+    "questionText": "What is the primary advantage of generics in Java?",
+    "options": [
+      "Faster execution in every situation",
+      "Type safety and code reusability",
+      "Automatic thread creation",
+      "Memory allocation"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 1,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 49",
+    "questionText": "Which symbol is commonly used to represent a generic type parameter?",
+    "options": [
+      "#",
+      "@",
+      "T",
+      "&"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 2,
+    "correctOptionIndexes": []
+  },
+  {
+    "questionLabel": "Question 50",
+    "questionText": "Which of the following is a valid declaration of a generic class?",
+    "options": [
+      "class Box<T> { }",
+      "class Box(T) { }",
+      "generic class Box { }",
+      "class<T> Box { }"
+    ],
+    "answerTimeSeconds": 30,
+    "marks": 1,
+    "questionType": "Single Choice",
+    "correctOptionIndex": 0,
+    "correctOptionIndexes": []
+  }
+]

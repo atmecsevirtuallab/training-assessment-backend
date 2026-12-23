@@ -19,10 +19,15 @@ BEGIN
         QuestionsJson NVARCHAR(MAX) NOT NULL,
         MaximumScore INT NOT NULL,
         IsResultsPublished BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsResultsPublished DEFAULT 0,
+        IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0,
         Status NVARCHAR(20) NOT NULL CONSTRAINT DF_PortalQuizzes_Status DEFAULT 'Scheduled',
         CONSTRAINT UQ_PortalQuizzes_QuizKey UNIQUE (QuizKey)
     );
 END;
+GO
+
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsArchived') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0 WITH VALUES;
 GO
 
 IF COL_LENGTH(N'dbo.PortalQuizzes', N'DurationMinutes') IS NULL

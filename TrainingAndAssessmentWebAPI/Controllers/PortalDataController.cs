@@ -100,6 +100,35 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
+    [HttpGet("quizzes/{quizId:int}/edit")]
+    public async Task<IActionResult> GetEditablePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.GetEditableAsync(quizId, accountId, loginHistoryId)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpPut("quizzes/{quizId:int}")]
+    public async Task<IActionResult> UpdatePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromBody] UpdatePortalQuizDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { await quizzes.UpdateAsync(quizId, accountId, loginHistoryId, dto); return Ok(new { updated = true }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpDelete("quizzes/{quizId:int}")]
+    public async Task<IActionResult> ArchivePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try { await quizzes.ArchiveAsync(quizId, accountId, loginHistoryId); return Ok(new { archived = true }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
     [HttpGet("quizzes/{quizId:int}/live-participants")]
     public async Task<IActionResult> GetPortalQuizLiveParticipants(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
         [FromServices] QuizPortalService quizzes)

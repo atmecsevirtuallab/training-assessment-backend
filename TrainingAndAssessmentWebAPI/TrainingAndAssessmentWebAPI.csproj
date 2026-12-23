@@ -16,6 +16,7 @@
 
   <ItemGroup>
     <Content Include="App_Data\Event Report.docx" CopyToOutputDirectory="PreserveNewest" />
+    <Content Update="Data\FirstQuizSeed.json" CopyToOutputDirectory="PreserveNewest" CopyToPublishDirectory="Always" />
   </ItemGroup>
 
   <ItemGroup>
