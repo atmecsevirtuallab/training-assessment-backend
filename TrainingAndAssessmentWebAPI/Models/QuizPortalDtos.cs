@@ -19,7 +19,8 @@ public sealed record CreatePortalQuizDto(
     DateTime ScheduledEndAt,
     int DurationMinutes,
     List<QuizQuestionDto> Questions,
-    string? QuizKey = null);
+    string? QuizKey = null,
+    string? CreatedByName = null);
 
 public sealed record SchedulePortalQuizDto(DateTime ScheduledStartAt, DateTime ScheduledEndAt, int DurationMinutes, string QuizKey);
 public sealed record UpdatePortalQuizDto(string Title, string TargetAudience, DateTime ScheduledStartAt, DateTime ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions);
