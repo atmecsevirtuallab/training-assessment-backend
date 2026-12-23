@@ -1,0 +1,52 @@
+namespace TrainingAndAssessmentWebAPI.Models;
+
+public sealed record QuizQuestionDto(
+    string QuestionLabel,
+    string QuestionText,
+    List<string> Options,
+    int AnswerTimeSeconds,
+    int Marks,
+    string QuestionType,
+    int? CorrectOptionIndex,
+    List<int> CorrectOptionIndexes);
+
+public sealed record CreatePortalQuizDto(
+    string Title,
+    string CreatedByAccountId,
+    long LoginHistoryId,
+    string TargetAudience,
+    DateTime ScheduledStartAt,
+    DateTime ScheduledEndAt,
+    List<QuizQuestionDto> Questions,
+    string? QuizKey = null);
+
+public sealed record SchedulePortalQuizDto(DateTime ScheduledStartAt, DateTime ScheduledEndAt, string QuizKey);
+
+public sealed record PortalQuizListItemDto(
+    int QuizId,
+    string QuizKey,
+    string Title,
+    string CreatedBy,
+    DateTime CreatedAt,
+    string TargetAudience,
+    int UsageFrequency,
+    DateTime ScheduledStartAt,
+    DateTime ScheduledEndAt,
+    bool ResultsPublished,
+    string Status,
+    int AttemptCount,
+    decimal AverageScore,
+    int MaximumScore);
+
+public sealed record JoinPortalQuizDto(string QuizKey, string Name, string Usn, string Semester, string Section, string Department = "");
+public sealed record PortalQuizQuestionViewDto(string QuestionLabel, string QuestionText, List<string> Options, int AnswerTimeSeconds, int Marks, string QuestionType);
+public sealed record PortalQuizAttemptDto(long AttemptId, int QuizId, string Title, string QuizKey, DateTime ScheduledEndAt, List<PortalQuizQuestionViewDto> Questions);
+public sealed record SubmitPortalQuizDto(List<List<int>> Answers);
+public sealed record PortalQuizResultDto(long AttemptId, string Title, int Score, int MaximumScore, DateTime SubmittedAt);
+public sealed record PortalQuizReportRowDto(string Name, string Usn, string Semester, string Section, int Score, int MaximumScore, DateTime StartedAt, DateTime? SubmittedAt, string Status);
+public sealed record PortalQuizReportDto(PortalQuizListItemDto Quiz, List<PortalQuizReportRowDto> Attempts);
+public sealed record QuizResultsPublicationDto(bool Published);
+public sealed record StudentQuizResultRequestDto(string QuizKey, string Name, string Usn);
+public sealed record StudentPortalQuizResultDto(string Title, DateTime ScheduledStartAt, DateTime ScheduledEndAt, int TotalParticipants, int HighestScore, int MaximumScore, int YourScore, int YourPosition);
+public sealed record PortalQuizAttemptProgressDto(List<List<int>> Answers);
+public sealed record PortalQuizLiveParticipantDto(long AttemptId, string Name, string Usn, string Semester, string Section, string Status, int QuestionsAnswered, int MaximumQuestions);

@@ -23,6 +23,7 @@ namespace TrainingAndAssessmentWebAPI
 
             builder.Services.AddDataProtection();
             builder.Services.AddScoped<PortalRepository>();
+            builder.Services.AddScoped<QuizPortalService>();
             builder.Services.AddScoped<EventPortalRepository>();
             builder.Services.AddScoped<EventReportWordService>();
             builder.Services.AddScoped<EventTeamWorkbookService>();

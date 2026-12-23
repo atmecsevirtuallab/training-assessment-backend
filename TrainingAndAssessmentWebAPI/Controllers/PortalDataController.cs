@@ -1,4 +1,5 @@
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.AspNetCore.SignalR;
 using TrainingAndAssessmentWebAPI.Models;
 using TrainingAndAssessmentWebAPI.Services;
 
@@ -62,6 +63,113 @@ public sealed class PortalDataController : ControllerBase
     {
         var snapshot = coordinator.GetSnapshot(code);
         return snapshot is null ? NotFound(new { message = "Live quiz not found." }) : Ok(snapshot);
+    }
+
+    [HttpGet("live-quizzes")]
+    public IActionResult GetLiveQuizzes([FromServices] LiveQuizCoordinator coordinator) => Ok(coordinator.GetSnapshots());
+
+    [HttpPost("live-quizzes/{code}/participants/{studentId:int}/blacklist")]
+    public async Task<IActionResult> BlacklistLiveQuizParticipant(string code, int studentId, [FromServices] LiveQuizCoordinator coordinator)
+    {
+        try { await coordinator.BlacklistParticipantAsync(code, studentId); return Ok(new { status = "Blacklisted" }); }
+        catch (HubException ex) { return NotFound(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes")]
+    public async Task<IActionResult> CreatePortalQuiz([FromBody] CreatePortalQuizDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.CreateAsync(dto)); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/{quizId:int}/schedule")]
+    public async Task<IActionResult> SchedulePortalQuizAgain(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromBody] SchedulePortalQuizDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.ScheduleAgainAsync(quizId, accountId, loginHistoryId, dto)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpGet("quizzes")]
+    public async Task<IActionResult> GetPortalQuizzes([FromQuery] string accountId, [FromQuery] long loginHistoryId, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.GetListAsync(accountId, loginHistoryId)); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpGet("quizzes/{quizId:int}/live-participants")]
+    public async Task<IActionResult> GetPortalQuizLiveParticipants(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.GetLiveParticipantsAsync(quizId, accountId, loginHistoryId)); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/{quizId:int}/participants/{attemptId:long}/blacklist")]
+    public async Task<IActionResult> BlacklistPortalQuizAttempt(int quizId, long attemptId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try { await quizzes.BlacklistAttemptAsync(quizId, attemptId, accountId, loginHistoryId); return Ok(new { status = "Blacklisted" }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpGet("quizzes/{quizId:int}/report")]
+    public async Task<IActionResult> GetPortalQuizReport(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.GetReportAsync(quizId, accountId, loginHistoryId)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/{quizId:int}/results-publication")]
+    public async Task<IActionResult> SetPortalQuizResultsPublication(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromBody] QuizResultsPublicationDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try
+        {
+            await quizzes.SetResultsPublishedAsync(quizId, accountId, loginHistoryId, dto.Published);
+            return Ok(new { published = dto.Published });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/results")]
+    public async Task<IActionResult> GetStudentPortalQuizResult([FromBody] StudentQuizResultRequestDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.GetStudentResultAsync(dto.QuizKey, dto.Name, dto.Usn)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/join")]
+    public async Task<IActionResult> JoinPortalQuiz([FromBody] JoinPortalQuizDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.JoinAsync(dto)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/attempts/{attemptId:long}/submit")]
+    public async Task<IActionResult> SubmitPortalQuiz(long attemptId, [FromBody] SubmitPortalQuizDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.SubmitAsync(attemptId, dto)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/attempts/{attemptId:long}/progress")]
+    public async Task<IActionResult> SavePortalQuizAttemptProgress(long attemptId, [FromBody] PortalQuizAttemptProgressDto dto,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try { await quizzes.SaveProgressAsync(attemptId, dto); return Ok(new { saved = true }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
     [HttpGet("summary")]

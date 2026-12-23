@@ -9,11 +9,15 @@ namespace TrainingAndAssessmentWebAPI.Services;
 
 public sealed class LiveQuizCoordinator : IDisposable
 {
-    private sealed class Participant(int studentId, string usn, string name)
+    private sealed class Participant(int studentId, string usn, string name, string semester, string section)
     {
         public int StudentId { get; } = studentId;
         public string Usn { get; } = usn;
         public string Name { get; } = name;
+        public string Semester { get; } = semester;
+        public string Section { get; } = section;
+        public int QuestionsAnswered { get; set; }
+        public string Status { get; set; } = "In Progress";
         public int? SelectedOption { get; set; }
         public int CurrentScore { get; set; }
         public int CumulativeScore { get; set; }
@@ -66,16 +70,28 @@ public sealed class LiveQuizCoordinator : IDisposable
     }
 
     public LiveQuizSnapshot? GetSnapshot(string code) => _runs.TryGetValue(code, out var run) ? Snapshot(run) : null;
+    public List<LiveQuizSnapshot> GetSnapshots() => _runs.Values.Select(Snapshot).OrderByDescending(snapshot => snapshot.Status == "Running").ThenBy(snapshot => snapshot.Code).ToList();
+
+    public async Task BlacklistParticipantAsync(string code, int studentId)
+    {
+        var run = Required(code);
+        if (!run.Participants.TryGetValue(studentId, out var participant)) throw new HubException("Quiz participant not found.");
+        participant.Status = "Blacklisted";
+        await ExecuteAsync("UPDATE LiveQuizParticipants SET ParticipantStatus='Blacklisted' WHERE RunId=@runId AND StudentId=@studentId",
+            new("@runId", run.RunId), new("@studentId", studentId));
+        await BroadcastAsync(run);
+    }
 
     public async Task<LiveQuizSnapshot> JoinAsync(JoinLiveQuizDto dto)
     {
         if (!_runs.TryGetValue(dto.Code.Trim(), out var run)) throw new HubException("Invalid or expired quiz code.");
         if (run.Stage is "Completed") throw new HubException("This quiz has ended.");
-        var participant = run.Participants.GetOrAdd(dto.StudentId, _ => new Participant(dto.StudentId, dto.Usn, dto.Name));
+        var participant = run.Participants.GetOrAdd(dto.StudentId, _ => new Participant(dto.StudentId, dto.Usn, dto.Name, dto.Semester, dto.Section));
         await EnsureTablesAsync();
         await ExecuteAsync(@"IF NOT EXISTS(SELECT 1 FROM LiveQuizParticipants WHERE RunId=@runId AND StudentId=@studentId)
-            INSERT INTO LiveQuizParticipants(RunId,StudentId,Usn,StudentName,JoinedAt,CumulativeScore) VALUES(@runId,@studentId,@usn,@name,SYSUTCDATETIME(),0)",
-            new("@runId", run.RunId), new("@studentId", dto.StudentId), new("@usn", dto.Usn), new("@name", dto.Name));
+            INSERT INTO LiveQuizParticipants(RunId,StudentId,Usn,StudentName,Semester,Section,JoinedAt,CumulativeScore,ParticipantStatus) VALUES(@runId,@studentId,@usn,@name,@semester,@section,SYSUTCDATETIME(),0,'In Progress')",
+            new("@runId", run.RunId), new("@studentId", dto.StudentId), new("@usn", dto.Usn), new("@name", dto.Name),
+            new("@semester", dto.Semester), new("@section", dto.Section));
         await BroadcastAsync(run);
         return Snapshot(run);
     }
@@ -120,8 +136,10 @@ public sealed class LiveQuizCoordinator : IDisposable
             throw new HubException("The question is not accepting answers.");
         lock (run.SyncRoot)
         {
+            if (participant.Status == "Blacklisted") throw new HubException("You have been removed from this quiz by the faculty.");
             if (participant.SelectedOption.HasValue) return;
             participant.SelectedOption = dto.OptionIndex;
+            participant.QuestionsAnswered++;
             participant.ResponseMilliseconds = Math.Max(0, (long)(DateTimeOffset.UtcNow - run.QuestionStartedAt).TotalMilliseconds);
         }
         await BroadcastAsync(run);
@@ -199,9 +217,11 @@ public sealed class LiveQuizCoordinator : IDisposable
         var view = question is null ? null : new LiveQuizQuestionView(run.CurrentQuestionIndex, question.QuestionLabel,
             question.QuestionText, question.Options, question.AnswerTimeSeconds, question.Marks);
         var participants = run.Participants.Values.OrderByDescending(x => x.CumulativeScore).ThenBy(x => x.TotalResponseMilliseconds).ThenBy(x => x.Name)
-            .Select(x => new LiveQuizParticipantView(x.StudentId, x.Usn, x.Name, x.SelectedOption.HasValue, x.CurrentScore, x.CumulativeScore, x.ResponseMilliseconds, x.TotalResponseMilliseconds)).ToList();
+            .Select(x => new LiveQuizParticipantView(x.StudentId, x.Usn, x.Name, x.Semester, x.Section, x.SelectedOption.HasValue,
+                x.QuestionsAnswered, x.Status == "Blacklisted" ? "Blacklisted" : run.Stage == "Completed" ? "Completed" : "In Progress",
+                x.CurrentScore, x.CumulativeScore, x.ResponseMilliseconds, x.TotalResponseMilliseconds)).ToList();
         return new(run.RunId, run.Code, run.Request.SessionId, run.Request.Batch, run.Stage, run.Status,
-            run.CurrentQuestionIndex, run.SecondsRemaining, participants.Count(x => x.Answered), view, participants);
+            run.CurrentQuestionIndex, run.SecondsRemaining, participants.Count(x => x.Answered), run.Request.Questions.Count, view, participants);
     }
 
     private Task BroadcastAsync(Run run) => _hub.Clients.Group(Group(run.Code)).SendAsync("QuizStateChanged", Snapshot(run));
@@ -210,7 +230,10 @@ public sealed class LiveQuizCoordinator : IDisposable
 
     private Task EnsureTablesAsync() => ExecuteAsync(@"
         IF OBJECT_ID('dbo.LiveQuizRuns','U') IS NULL CREATE TABLE dbo.LiveQuizRuns(RunId NVARCHAR(32) PRIMARY KEY,QuizCode NVARCHAR(6) NOT NULL UNIQUE,SessionId NVARCHAR(30) NOT NULL,Batch NVARCHAR(100) NOT NULL,TrainerName NVARCHAR(150) NOT NULL,QuestionsJson NVARCHAR(MAX) NOT NULL,Stage NVARCHAR(20) NOT NULL,Status NVARCHAR(20) NOT NULL,CurrentQuestionIndex INT NOT NULL,SecondsRemaining INT NOT NULL,CreatedAt DATETIME2 NOT NULL,UpdatedAt DATETIME2 NULL);
-        IF OBJECT_ID('dbo.LiveQuizParticipants','U') IS NULL CREATE TABLE dbo.LiveQuizParticipants(RunId NVARCHAR(32) NOT NULL,StudentId INT NOT NULL,Usn NVARCHAR(30) NOT NULL,StudentName NVARCHAR(150) NOT NULL,JoinedAt DATETIME2 NOT NULL,CumulativeScore INT NOT NULL,TotalResponseMilliseconds BIGINT NOT NULL DEFAULT 0,CONSTRAINT PK_LiveQuizParticipants PRIMARY KEY(RunId,StudentId));
+        IF OBJECT_ID('dbo.LiveQuizParticipants','U') IS NULL CREATE TABLE dbo.LiveQuizParticipants(RunId NVARCHAR(32) NOT NULL,StudentId INT NOT NULL,Usn NVARCHAR(30) NOT NULL,StudentName NVARCHAR(150) NOT NULL,Semester NVARCHAR(30) NOT NULL DEFAULT '',Section NVARCHAR(30) NOT NULL DEFAULT '',JoinedAt DATETIME2 NOT NULL,CumulativeScore INT NOT NULL,TotalResponseMilliseconds BIGINT NOT NULL DEFAULT 0,ParticipantStatus NVARCHAR(20) NOT NULL DEFAULT 'In Progress',CONSTRAINT PK_LiveQuizParticipants PRIMARY KEY(RunId,StudentId));
+        IF COL_LENGTH('dbo.LiveQuizParticipants','Semester') IS NULL ALTER TABLE dbo.LiveQuizParticipants ADD Semester NVARCHAR(30) NOT NULL CONSTRAINT DF_LiveQuizParticipants_Semester DEFAULT '';
+        IF COL_LENGTH('dbo.LiveQuizParticipants','Section') IS NULL ALTER TABLE dbo.LiveQuizParticipants ADD Section NVARCHAR(30) NOT NULL CONSTRAINT DF_LiveQuizParticipants_Section DEFAULT '';
+        IF COL_LENGTH('dbo.LiveQuizParticipants','ParticipantStatus') IS NULL ALTER TABLE dbo.LiveQuizParticipants ADD ParticipantStatus NVARCHAR(20) NOT NULL CONSTRAINT DF_LiveQuizParticipants_Status DEFAULT 'In Progress';
         IF COL_LENGTH('dbo.LiveQuizParticipants','TotalResponseMilliseconds') IS NULL ALTER TABLE dbo.LiveQuizParticipants ADD TotalResponseMilliseconds BIGINT NOT NULL CONSTRAINT DF_LiveQuizParticipants_TotalResponseMilliseconds DEFAULT 0;
         IF OBJECT_ID('dbo.LiveQuizAnswers','U') IS NULL CREATE TABLE dbo.LiveQuizAnswers(AnswerId BIGINT IDENTITY(1,1) PRIMARY KEY,RunId NVARCHAR(32) NOT NULL,StudentId INT NOT NULL,QuestionIndex INT NOT NULL,SelectedOptionIndex INT NULL,IsCorrect BIT NOT NULL,Score INT NOT NULL,ResponseMilliseconds BIGINT NULL,SubmittedAt DATETIME2 NOT NULL,CONSTRAINT UQ_LiveQuizAnswers UNIQUE(RunId,StudentId,QuestionIndex));
         IF COL_LENGTH('dbo.LiveQuizAnswers','ResponseMilliseconds') IS NULL ALTER TABLE dbo.LiveQuizAnswers ADD ResponseMilliseconds BIGINT NULL;");
