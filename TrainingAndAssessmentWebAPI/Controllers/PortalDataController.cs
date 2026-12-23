@@ -205,8 +205,15 @@ public sealed class PortalDataController : ControllerBase
     public async Task<IActionResult> GetSummary() => Ok(await _repository.GetSummaryAsync());
 
     [HttpPost("auth/login")]
-    public async Task<IActionResult> Login([FromBody] LoginRequestDto dto)
+    public async Task<IActionResult> Login([FromBody] LoginRequestDto dto, [FromServices] QuizCoordinatorSessionStore coordinatorSessions)
     {
+        if (string.Equals(dto.Role, "Trainer", StringComparison.OrdinalIgnoreCase)
+            && string.Equals(dto.Username, "coordinator", StringComparison.OrdinalIgnoreCase))
+        {
+            var sessionId = coordinatorSessions.TryCreateSession(dto.Username, dto.Password);
+            if (sessionId is null) return Unauthorized(new { message = "Invalid username, password, or role." });
+            return Ok(new AuthenticatedUserDto(QuizCoordinatorSessionStore.AccountId, "Trainer", null, "Quiz Coordinator", "", null, null, "CSE", false, sessionId.Value));
+        }
         var user = await _repository.AuthenticateAsync(dto);
         return user is null ? Unauthorized(new { message = "Invalid username, password, or role." }) : Ok(user);
     }

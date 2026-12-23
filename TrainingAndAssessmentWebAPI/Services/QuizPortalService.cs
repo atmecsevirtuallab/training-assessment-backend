@@ -5,7 +5,7 @@ using TrainingAndAssessmentWebAPI.Models;
 
 namespace TrainingAndAssessmentWebAPI.Services;
 
-public sealed class QuizPortalService(IConfiguration configuration)
+public sealed class QuizPortalService(IConfiguration configuration, QuizCoordinatorSessionStore coordinatorSessions)
 {
     private readonly string _connectionString = configuration.GetConnectionString("TrainingAssessmentPortal")
         ?? throw new InvalidOperationException("ConnectionStrings:TrainingAssessmentPortal is not configured.");
@@ -427,6 +427,7 @@ SELECT Score FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.Po
 
     private async Task<string> RequireFacultyAsync(string accountId, long loginHistoryId)
     {
+        if (coordinatorSessions.IsActive(accountId, loginHistoryId)) return "Quiz Coordinator";
         const string sql = @"SELECT a.Name FROM dbo.LoginHistory lh
 INNER JOIN dbo.Accounts a ON a.AccountId=lh.AccountId
 INNER JOIN dbo.Roles r ON r.RoleId=a.RoleId
