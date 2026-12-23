@@ -17,6 +17,7 @@ public sealed record CreatePortalQuizDto(
     string TargetAudience,
     DateTime ScheduledStartAt,
     DateTime ScheduledEndAt,
+    int DurationMinutes,
     List<QuizQuestionDto> Questions,
     string? QuizKey = null);
 
@@ -32,6 +33,7 @@ public sealed record PortalQuizListItemDto(
     int UsageFrequency,
     DateTime ScheduledStartAt,
     DateTime ScheduledEndAt,
+    int DurationMinutes,
     bool ResultsPublished,
     string Status,
     int AttemptCount,
@@ -40,7 +42,7 @@ public sealed record PortalQuizListItemDto(
 
 public sealed record JoinPortalQuizDto(string QuizKey, string Name, string Usn, string Semester, string Section, string Department = "");
 public sealed record PortalQuizQuestionViewDto(string QuestionLabel, string QuestionText, List<string> Options, int AnswerTimeSeconds, int Marks, string QuestionType);
-public sealed record PortalQuizAttemptDto(long AttemptId, int QuizId, string Title, string QuizKey, DateTime ScheduledEndAt, List<PortalQuizQuestionViewDto> Questions);
+public sealed record PortalQuizAttemptDto(long AttemptId, int QuizId, string Title, string QuizKey, DateTime ScheduledEndAt, DateTime StartedAt, int DurationMinutes, List<PortalQuizQuestionViewDto> Questions);
 public sealed record SubmitPortalQuizDto(List<List<int>> Answers);
 public sealed record PortalQuizResultDto(long AttemptId, string Title, int Score, int MaximumScore, DateTime SubmittedAt);
 public sealed record PortalQuizReportRowDto(string Name, string Usn, string Semester, string Section, int Score, int MaximumScore, DateTime StartedAt, DateTime? SubmittedAt, string Status);

@@ -15,12 +15,21 @@ BEGIN
         TargetAudience NVARCHAR(200) NOT NULL,
         ScheduledStartAt DATETIME2(0) NOT NULL,
         ScheduledEndAt DATETIME2(0) NOT NULL,
+        DurationMinutes INT NOT NULL CONSTRAINT DF_PortalQuizzes_DurationMinutes DEFAULT 30,
         QuestionsJson NVARCHAR(MAX) NOT NULL,
         MaximumScore INT NOT NULL,
         IsResultsPublished BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsResultsPublished DEFAULT 0,
         Status NVARCHAR(20) NOT NULL CONSTRAINT DF_PortalQuizzes_Status DEFAULT 'Scheduled',
         CONSTRAINT UQ_PortalQuizzes_QuizKey UNIQUE (QuizKey)
     );
+END;
+GO
+
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'DurationMinutes') IS NULL
+BEGIN
+    ALTER TABLE dbo.PortalQuizzes
+        ADD DurationMinutes INT NOT NULL
+            CONSTRAINT DF_PortalQuizzes_DurationMinutes DEFAULT 30 WITH VALUES;
 END;
 GO
 

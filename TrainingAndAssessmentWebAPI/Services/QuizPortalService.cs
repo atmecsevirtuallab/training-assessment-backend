@@ -18,8 +18,8 @@ public sealed class QuizPortalService(IConfiguration configuration)
         var createdBy = await RequireFacultyAsync(dto.CreatedByAccountId, dto.LoginHistoryId);
         var key = string.IsNullOrWhiteSpace(dto.QuizKey) ? await GenerateKeyAsync() : await ValidateRequestedKeyAsync(dto.QuizKey);
         var maxScore = dto.Questions.Sum(question => question.Marks);
-        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,QuestionsJson,MaximumScore,Status)
-VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@questions,@maximumScore,'Scheduled');
+        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
+VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@maximumScore,'Scheduled');
 SELECT CAST(SCOPE_IDENTITY() AS INT);";
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -30,6 +30,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         command.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = dto.TargetAudience.Trim() });
         command.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = dto.ScheduledStartAt.ToUniversalTime() });
         command.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = dto.ScheduledEndAt.ToUniversalTime() });
+        command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = dto.DurationMinutes });
         command.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(dto.Questions, JsonOptions) });
         command.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = maxScore });
         var id = Convert.ToInt32(await command.ExecuteScalarAsync());
@@ -41,18 +42,18 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         var createdBy = await RequireFacultyAsync(accountId, loginHistoryId);
         if (schedule.ScheduledEndAt <= schedule.ScheduledStartAt) throw new ArgumentException("The end time must be after the start time.");
         var key = await ValidateRequestedKeyAsync(schedule.QuizKey);
-        string title; string audience; string questionsJson; int maximumScore;
+        string title; string audience; string questionsJson; int maximumScore; int durationMinutes;
         await using (var connection = new SqlConnection(_connectionString))
         {
             await connection.OpenAsync();
-            await using var command = new SqlCommand("SELECT Title,TargetAudience,QuestionsJson,MaximumScore FROM dbo.PortalQuizzes WHERE QuizId=@id", connection);
+            await using var command = new SqlCommand("SELECT Title,TargetAudience,QuestionsJson,MaximumScore,DurationMinutes FROM dbo.PortalQuizzes WHERE QuizId=@id", connection);
             command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
             await using var reader = await command.ExecuteReaderAsync();
             if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz not found.");
-            title = reader.GetString(0); audience = reader.GetString(1); questionsJson = reader.GetString(2); maximumScore = reader.GetInt32(3);
+            title = reader.GetString(0); audience = reader.GetString(1); questionsJson = reader.GetString(2); maximumScore = reader.GetInt32(3); durationMinutes = reader.GetInt32(4);
         }
-        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,QuestionsJson,MaximumScore,Status)
-VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@questions,@maximumScore,'Scheduled'); SELECT CAST(SCOPE_IDENTITY() AS INT);";
+        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
+VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@maximumScore,'Scheduled'); SELECT CAST(SCOPE_IDENTITY() AS INT);";
         await using var insertConnection = new SqlConnection(_connectionString);
         await insertConnection.OpenAsync();
         await using var insert = new SqlCommand(sql, insertConnection);
@@ -62,6 +63,7 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@questions,@maximumScore
         insert.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = audience });
         insert.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = schedule.ScheduledStartAt.ToUniversalTime() });
         insert.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = schedule.ScheduledEndAt.ToUniversalTime() });
+        insert.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = durationMinutes });
         insert.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = questionsJson });
         insert.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = maximumScore });
         var newId = Convert.ToInt32(await insert.ExecuteScalarAsync());
@@ -71,11 +73,12 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@questions,@maximumScore
     public async Task<List<PortalQuizListItemDto>> GetListAsync(string accountId, long loginHistoryId, int? quizId = null)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
-        const string sql = @"SELECT q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,
+        const string sql = @"SELECT q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes,
+(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy) AS UsageFrequency,
 COUNT(a.AttemptId) AS AttemptCount,COALESCE(AVG(CAST(a.Score AS DECIMAL(10,2))),0) AS AverageScore
 FROM dbo.PortalQuizzes q LEFT JOIN dbo.PortalQuizAttempts a ON a.QuizId=q.QuizId
 WHERE (@quizId IS NULL OR q.QuizId=@quizId)
-GROUP BY q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished
+        GROUP BY q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes
 ORDER BY q.CreatedAt DESC;";
         var result = new List<PortalQuizListItemDto>();
         await using var connection = new SqlConnection(_connectionString);
@@ -90,8 +93,8 @@ ORDER BY q.CreatedAt DESC;";
             var now = DateTime.UtcNow;
             var status = ends < now ? "Closed" : starts > now ? "Upcoming" : "Live";
             result.Add(new PortalQuizListItemDto(reader.GetInt32(0), reader.GetString(1), reader.GetString(2), reader.GetString(3),
-                DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc), reader.GetString(5), reader.GetInt32(11), starts, ends,
-                reader.GetBoolean(10), status, reader.GetInt32(11), reader.GetDecimal(12), reader.GetInt32(9)));
+                DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc), reader.GetString(5), reader.GetInt32(12), starts, ends,
+                reader.GetInt32(11), reader.GetBoolean(10), status, reader.GetInt32(13), reader.GetDecimal(14), reader.GetInt32(9)));
         }
         return result;
     }
@@ -106,8 +109,8 @@ ORDER BY q.CreatedAt DESC;";
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         try
         {
-            const string lookup = "SELECT QuizId,Title,QuestionsJson,ScheduledStartAt,ScheduledEndAt FROM dbo.PortalQuizzes WHERE QuizKey=@key";
-            int quizId; string title; string questionsJson; DateTime starts; DateTime ends;
+            const string lookup = "SELECT QuizId,Title,QuestionsJson,ScheduledStartAt,ScheduledEndAt,DurationMinutes FROM dbo.PortalQuizzes WHERE QuizKey=@key";
+            int quizId; string title; string questionsJson; DateTime starts; DateTime ends; DateTime startedAt; int durationMinutes;
             await using (var command = new SqlCommand(lookup, connection, transaction))
             {
                 command.Parameters.Add(new SqlParameter("@key", SqlDbType.NVarChar, 12) { Value = dto.QuizKey.Trim().ToUpperInvariant() });
@@ -115,11 +118,12 @@ ORDER BY q.CreatedAt DESC;";
                 if (!await reader.ReadAsync()) throw new KeyNotFoundException("That quiz key was not found.");
                 quizId = reader.GetInt32(0); title = reader.GetString(1); questionsJson = reader.GetString(2);
                 starts = DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc); ends = DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc);
+                durationMinutes = reader.GetInt32(5);
             }
             var now = DateTime.UtcNow;
             if (now < starts || now > ends) throw new InvalidOperationException(now < starts ? "This quiz has not opened yet." : "This quiz is closed.");
             long attemptId;
-            const string existingSql = "SELECT AttemptId,SubmittedAt,IsBlacklisted FROM dbo.PortalQuizAttempts WHERE QuizId=@quizId AND Usn=@usn";
+            const string existingSql = "SELECT AttemptId,SubmittedAt,IsBlacklisted,StartedAt FROM dbo.PortalQuizAttempts WHERE QuizId=@quizId AND Usn=@usn";
             await using (var command = new SqlCommand(existingSql, connection, transaction))
             {
                 command.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
@@ -130,8 +134,9 @@ ORDER BY q.CreatedAt DESC;";
                     if (reader.GetBoolean(2)) throw new InvalidOperationException("This attempt has been blocked by the faculty.");
                     if (!reader.IsDBNull(1)) throw new InvalidOperationException("This USN has already submitted this quiz.");
                     attemptId = reader.GetInt64(0);
+                    startedAt = DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc);
                 }
-                else attemptId = 0;
+                else { attemptId = 0; startedAt = default; }
             }
             if (attemptId == 0)
             {
@@ -144,10 +149,15 @@ ORDER BY q.CreatedAt DESC;";
                 command.Parameters.Add(new SqlParameter("@section", SqlDbType.NVarChar, 30) { Value = dto.Section.Trim().ToUpperInvariant() });
                 command.Parameters.Add(new SqlParameter("@department", SqlDbType.NVarChar, 200) { Value = dto.Department.Trim() });
                 attemptId = Convert.ToInt64(await command.ExecuteScalarAsync());
+                await using var startedAtCommand = new SqlCommand("SELECT StartedAt FROM dbo.PortalQuizAttempts WHERE AttemptId=@attemptId", connection, transaction);
+                startedAtCommand.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
+                startedAt = DateTime.SpecifyKind(Convert.ToDateTime(await startedAtCommand.ExecuteScalarAsync()), DateTimeKind.Utc);
             }
+            if (DateTime.UtcNow > new[] { startedAt.AddMinutes(durationMinutes), ends }.Min())
+                throw new InvalidOperationException("The whole-quiz time limit for this attempt has ended.");
             await transaction.CommitAsync();
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(questionsJson, JsonOptions) ?? [];
-            return new PortalQuizAttemptDto(attemptId, quizId, title, dto.QuizKey.Trim().ToUpperInvariant(), ends,
+            return new PortalQuizAttemptDto(attemptId, quizId, title, dto.QuizKey.Trim().ToUpperInvariant(), ends, startedAt, durationMinutes,
                 questions.Select(question => new PortalQuizQuestionViewDto(question.QuestionLabel, question.QuestionText, question.Options,
                     question.AnswerTimeSeconds, question.Marks, question.QuestionType)).ToList());
         }
@@ -170,8 +180,8 @@ ORDER BY q.CreatedAt DESC;";
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         try
         {
-            const string lookup = @"SELECT q.Title,q.QuestionsJson,a.SubmittedAt,a.IsBlacklisted FROM dbo.PortalQuizAttempts a JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId WHERE a.AttemptId=@attemptId";
-            string title; string json;
+            const string lookup = @"SELECT q.Title,q.QuestionsJson,a.SubmittedAt,a.IsBlacklisted,a.StartedAt,q.DurationMinutes,q.ScheduledEndAt FROM dbo.PortalQuizAttempts a JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId WHERE a.AttemptId=@attemptId";
+            string title; string json; DateTime startedAt; DateTime scheduledEndAt; int durationMinutes;
             await using (var command = new SqlCommand(lookup, connection, transaction))
             {
                 command.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
@@ -180,7 +190,12 @@ ORDER BY q.CreatedAt DESC;";
                 title = reader.GetString(0); json = reader.GetString(1);
                 if (reader.GetBoolean(3)) throw new InvalidOperationException("This attempt has been blocked by the faculty.");
                 if (!reader.IsDBNull(2)) throw new InvalidOperationException("This quiz attempt has already been submitted.");
+                startedAt = DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc);
+                durationMinutes = reader.GetInt32(5);
+                scheduledEndAt = DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc);
             }
+            if (DateTime.UtcNow > new[] { startedAt.AddMinutes(durationMinutes), scheduledEndAt }.Min().AddSeconds(10))
+                throw new InvalidOperationException("The whole-quiz time limit has ended.");
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(json, JsonOptions) ?? [];
             var score = 0;
             for (var index = 0; index < questions.Count; index++)
@@ -374,6 +389,7 @@ AND a.Status='Active' AND r.RoleName IN ('Trainer','HOD','Admin')";
         if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.CreatedByAccountId) || dto.LoginHistoryId <= 0 || string.IsNullOrWhiteSpace(dto.TargetAudience))
             throw new ArgumentException("Quiz title, faculty name, and target audience are required.");
         if (dto.ScheduledEndAt <= dto.ScheduledStartAt) throw new ArgumentException("Quiz end time must be after its start time.");
+        if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
         if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
         foreach (var question in dto.Questions)
         {
