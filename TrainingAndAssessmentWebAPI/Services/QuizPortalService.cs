@@ -106,35 +106,37 @@ ORDER BY q.CreatedAt DESC;";
     public async Task<PortalQuizEditDto> GetEditableAsync(int quizId, string accountId, long loginHistoryId)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
-        const string sql = "SELECT Title,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson FROM dbo.PortalQuizzes WHERE QuizId=@id AND IsArchived=0";
+        const string sql = "SELECT Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson FROM dbo.PortalQuizzes WHERE QuizId=@id AND IsArchived=0";
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz not found.");
-        return new PortalQuizEditDto(quizId, reader.GetString(0), reader.GetString(1),
-            DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc), DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc),
-            reader.GetInt32(4), JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(5), JsonOptions) ?? []);
+        return new PortalQuizEditDto(quizId, reader.GetString(0), reader.GetString(1), reader.GetString(2),
+            DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc), DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc),
+            reader.GetInt32(5), JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(6), JsonOptions) ?? []);
     }
 
     public async Task UpdateAsync(int quizId, string accountId, long loginHistoryId, UpdatePortalQuizDto dto)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
-        if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.TargetAudience))
-            throw new ArgumentException("Quiz title and target audience are required.");
+        if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.CreatedBy) || string.IsNullOrWhiteSpace(dto.TargetAudience))
+            throw new ArgumentException("Quiz title, creator, and target audience are required.");
+        if (dto.CreatedBy.Trim().Length > 150) throw new ArgumentException("Creator name must be 150 characters or fewer.");
         if (dto.ScheduledEndAt <= dto.ScheduledStartAt) throw new ArgumentException("Quiz end time must be after its start time.");
         if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
         if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
         ValidateQuestions(dto.Questions);
         var sql = @"UPDATE dbo.PortalQuizzes
-SET Title=@title,TargetAudience=@audience,ScheduledStartAt=@startAt,ScheduledEndAt=@endAt,DurationMinutes=@duration,
+SET Title=@title,CreatedBy=@createdBy,TargetAudience=@audience,ScheduledStartAt=@startAt,ScheduledEndAt=@endAt,DurationMinutes=@duration,
     QuestionsJson=@questions,MaximumScore=@maximumScore
 WHERE QuizId=@id AND IsArchived=0 AND NOT EXISTS(SELECT 1 FROM dbo.PortalQuizAttempts WHERE QuizId=@id);";
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@title", SqlDbType.NVarChar, 200) { Value = dto.Title.Trim() });
+        command.Parameters.Add(new SqlParameter("@createdBy", SqlDbType.NVarChar, 150) { Value = dto.CreatedBy.Trim() });
         command.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = dto.TargetAudience.Trim() });
         command.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = dto.ScheduledStartAt.ToUniversalTime() });
         command.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = dto.ScheduledEndAt.ToUniversalTime() });
