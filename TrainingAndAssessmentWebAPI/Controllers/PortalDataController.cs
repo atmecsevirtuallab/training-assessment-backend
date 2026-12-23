@@ -212,7 +212,7 @@ public sealed class PortalDataController : ControllerBase
         {
             var sessionId = coordinatorSessions.TryCreateSession(dto.Username, dto.Password);
             if (sessionId is null) return Unauthorized(new { message = "Invalid username, password, or role." });
-            return Ok(new AuthenticatedUserDto(QuizCoordinatorSessionStore.AccountId, "Trainer", null, "Quiz Coordinator", "", null, null, "CSE", false, sessionId.Value));
+            return Ok(new AuthenticatedUserDto(sessionId.AccountId, "Trainer", null, "Quiz Coordinator", "", null, null, "CSE", false, sessionId.LoginHistoryId));
         }
         var user = await _repository.AuthenticateAsync(dto);
         return user is null ? Unauthorized(new { message = "Invalid username, password, or role." }) : Ok(user);

@@ -427,7 +427,11 @@ SELECT Score FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.Po
 
     private async Task<string> RequireFacultyAsync(string accountId, long loginHistoryId)
     {
-        if (coordinatorSessions.IsActive(accountId, loginHistoryId)) return "Quiz Coordinator";
+        if (coordinatorSessions.IsCoordinatorAccount(accountId))
+        {
+            if (coordinatorSessions.IsActive(accountId, loginHistoryId)) return "Quiz Coordinator";
+            throw new UnauthorizedAccessException("Quiz Coordinator sign-in has expired. Sign in again.");
+        }
         const string sql = @"SELECT a.Name FROM dbo.LoginHistory lh
 INNER JOIN dbo.Accounts a ON a.AccountId=lh.AccountId
 INNER JOIN dbo.Roles r ON r.RoleId=a.RoleId
