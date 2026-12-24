@@ -141,7 +141,11 @@ END;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'Department') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD Department NVARCHAR(200) NOT NULL CONSTRAINT DF_PortalQuizAttempts_Department DEFAULT '' WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'IsBlacklisted') IS NULL
-    ALTER TABLE dbo.PortalQuizAttempts ADD IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0 WITH VALUES;", quizSchemaConnection);
+    ALTER TABLE dbo.PortalQuizAttempts ADD IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0 WITH VALUES;
+IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'UQ_PortalQuizAttempts_QuizUsn')
+    ALTER TABLE dbo.PortalQuizAttempts DROP CONSTRAINT UQ_PortalQuizAttempts_QuizUsn;
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'IX_PortalQuizAttempts_QuizUsnStartedAt')
+    CREATE INDEX IX_PortalQuizAttempts_QuizUsnStartedAt ON dbo.PortalQuizAttempts(QuizId,Usn,StartedAt DESC,AttemptId DESC);", quizSchemaConnection);
                 quizSchemaCommand.ExecuteNonQuery();
 
                 var seedPath = Path.Combine(AppContext.BaseDirectory, "Data", "FirstQuizSeed.json");

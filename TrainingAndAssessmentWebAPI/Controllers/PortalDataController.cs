@@ -157,6 +157,16 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
+    [HttpPost("quizzes/{quizId:int}/participants/{attemptId:long}/allow-reattempt")]
+    public async Task<IActionResult> AllowPortalQuizReattempt(int quizId, long attemptId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(new { attemptId = await quizzes.AllowReattemptAsync(quizId, attemptId, accountId, loginHistoryId) }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
     [HttpGet("quizzes/{quizId:int}/report")]
     public async Task<IActionResult> GetPortalQuizReport(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId, [FromServices] QuizPortalService quizzes)
     {
