@@ -102,9 +102,9 @@ public sealed class PortalDataController : ControllerBase
 
     [HttpGet("quizzes/{quizId:int}/edit")]
     public async Task<IActionResult> GetEditablePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
-        [FromServices] QuizPortalService quizzes)
+        [FromServices] QuizPortalService quizzes, [FromQuery] int scheduleId = 0)
     {
-        try { return Ok(await quizzes.GetEditableAsync(quizId, accountId, loginHistoryId)); }
+        try { return Ok(await quizzes.GetEditableAsync(quizId, scheduleId, accountId, loginHistoryId)); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }

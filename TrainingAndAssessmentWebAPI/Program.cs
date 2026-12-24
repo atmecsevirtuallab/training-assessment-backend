@@ -109,6 +109,15 @@ IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsResultsPublished') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD IsResultsPublished BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsResultsPublished DEFAULT 0 WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsArchived') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0 WITH VALUES;
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'ParentQuizId') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD ParentQuizId INT NULL;
+UPDATE q SET ParentQuizId = roots.RootQuizId
+FROM dbo.PortalQuizzes q
+CROSS APPLY (SELECT MIN(q2.QuizId) AS RootQuizId FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy AND q2.TargetAudience=q.TargetAudience AND q2.QuestionsJson=q.QuestionsJson) roots
+WHERE q.ParentQuizId IS NULL;
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsScheduleArchived') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD IsScheduleArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsScheduleArchived DEFAULT 0 WITH VALUES;
+UPDATE dbo.PortalQuizzes SET IsScheduleArchived=IsArchived WHERE IsScheduleArchived=0 AND IsArchived=1;
 IF OBJECT_ID(N'dbo.PortalQuizAttempts', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.PortalQuizAttempts
@@ -162,7 +171,7 @@ IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'IsBlacklisted') IS NULL
 VALUES(@key,@title,@createdBy,@audience,@starts,@ends,60,@questions,50,'Scheduled');", quizSchemaConnection, transaction);
                             insertSeed.Parameters.Add(new SqlParameter("@key", System.Data.SqlDbType.NVarChar, 12) { Value = seedKey });
                             insertSeed.Parameters.Add(new SqlParameter("@title", System.Data.SqlDbType.NVarChar, 200) { Value = "OOP with Java - 1BCS302" });
-                            insertSeed.Parameters.Add(new SqlParameter("@createdBy", System.Data.SqlDbType.NVarChar, 150) { Value = "Quiz Coordinator" });
+                            insertSeed.Parameters.Add(new SqlParameter("@createdBy", System.Data.SqlDbType.NVarChar, 150) { Value = "Theja N - CSE" });
                             insertSeed.Parameters.Add(new SqlParameter("@audience", System.Data.SqlDbType.NVarChar, 200) { Value = "3rd CSE Students" });
                             insertSeed.Parameters.Add(new SqlParameter("@starts", System.Data.SqlDbType.DateTime2) { Value = new DateTime(2026, 12, 28, 5, 30, 0, DateTimeKind.Utc) });
                             insertSeed.Parameters.Add(new SqlParameter("@ends", System.Data.SqlDbType.DateTime2) { Value = new DateTime(2026, 12, 28, 11, 30, 0, DateTimeKind.Utc) });
@@ -176,6 +185,10 @@ VALUES(@key,@title,@createdBy,@audience,@starts,@ends,60,@questions,50,'Schedule
                         app.Logger.LogWarning("OOP Java quiz seed was skipped because the question bank did not contain exactly 50 questions.");
                     }
                 }
+                using (var parentBackfill = new SqlCommand("UPDATE dbo.PortalQuizzes SET ParentQuizId=QuizId WHERE ParentQuizId IS NULL", quizSchemaConnection))
+                    parentBackfill.ExecuteNonQuery();
+                using (var creatorUpdate = new SqlCommand("UPDATE dbo.PortalQuizzes SET CreatedBy=N'Theja N - CSE' WHERE Title=N'OOP with Java - 1BCS302' AND TargetAudience=N'3rd CSE Students' AND CreatedBy=N'Quiz Coordinator'", quizSchemaConnection))
+                    creatorUpdate.ExecuteNonQuery();
             }
             catch (Exception ex)
             {
