@@ -21,7 +21,8 @@ public sealed record CreatePortalQuizDto(
     int DurationMinutes,
     List<QuizQuestionDto> Questions,
     string? QuizKey = null,
-    string? CreatedByName = null);
+    string? CreatedByName = null,
+    string? ProtectionPassword = null);
 
 public sealed record CreatePortalQuizDraftDto(
     string Title,
@@ -30,10 +31,11 @@ public sealed record CreatePortalQuizDraftDto(
     string TargetAudience,
     int DurationMinutes,
     List<QuizQuestionDto> Questions,
-    string? CreatedByName = null);
+    string? CreatedByName = null,
+    string? ProtectionPassword = null);
 
 public sealed record SchedulePortalQuizDto(DateTime ScheduledStartAt, DateTime ScheduledEndAt, int DurationMinutes, string? QuizKey = null);
-public sealed record UpdatePortalQuizDto(string Title, string CreatedBy, string TargetAudience, DateTime? ScheduledStartAt, DateTime? ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions, int ScheduleId = 0);
+public sealed record UpdatePortalQuizDto(string Title, string CreatedBy, string TargetAudience, DateTime? ScheduledStartAt, DateTime? ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions, int ScheduleId = 0, string? ProtectionPassword = null);
 public sealed record PortalQuizEditDto(int QuizId, int ScheduleId, string Title, string CreatedBy, string TargetAudience, DateTime? ScheduledStartAt, DateTime? ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions);
 
 public sealed record PortalQuizListItemDto(
@@ -52,7 +54,11 @@ public sealed record PortalQuizListItemDto(
     string Status,
     int AttemptCount,
     decimal AverageScore,
-    int MaximumScore);
+    int MaximumScore,
+    bool HasProtectionPassword = false);
+
+public sealed record SetPortalQuizProtectionPasswordDto(string Password);
+public sealed record GetPortalQuizEditRequestDto(string ProtectionPassword, int ScheduleId = 0);
 
 public sealed record JoinPortalQuizDto(string QuizKey, string Name, string Usn, string Semester, string Section, string Department = "");
 public sealed record PortalQuizQuestionViewDto(string QuestionLabel, string QuestionText, List<string> Options, int AnswerTimeSeconds, int Marks, string QuestionType, List<string>? Images = null);

@@ -111,6 +111,8 @@ IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsArchived') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0 WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizzes', N'ParentQuizId') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD ParentQuizId INT NULL;
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'ProtectionPasswordHash') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD ProtectionPasswordHash NVARCHAR(256) NULL;
 UPDATE q SET ParentQuizId = roots.RootQuizId
 FROM dbo.PortalQuizzes q
 CROSS APPLY (SELECT MIN(q2.QuizId) AS RootQuizId FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy AND q2.TargetAudience=q.TargetAudience AND q2.QuestionsJson=q.QuestionsJson) roots

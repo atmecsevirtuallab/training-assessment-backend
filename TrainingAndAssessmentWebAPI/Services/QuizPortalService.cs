@@ -1,4 +1,5 @@
 using System.Data;
+using System.Security.Cryptography;
 using System.Text.Json;
 using Microsoft.Data.SqlClient;
 using TrainingAndAssessmentWebAPI.Models;
@@ -15,13 +16,14 @@ public sealed class QuizPortalService(IConfiguration configuration, QuizCoordina
     public async Task<PortalQuizListItemDto> CreateAsync(CreatePortalQuizDto dto)
     {
         Validate(dto);
+        var protectionPasswordHash = HashProtectionPassword(dto.ProtectionPassword);
         var authenticatedFaculty = await RequireFacultyAsync(dto.CreatedByAccountId, dto.LoginHistoryId);
         var createdBy = string.IsNullOrWhiteSpace(dto.CreatedByName) ? authenticatedFaculty : dto.CreatedByName.Trim();
         if (createdBy.Length > 150) throw new ArgumentException("Creator name must be 150 characters or fewer.");
         var key = string.IsNullOrWhiteSpace(dto.QuizKey) ? await GenerateKeyAsync() : await ValidateRequestedKeyAsync(dto.QuizKey);
         var maxScore = dto.Questions.Sum(question => question.Marks);
-        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
-VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@maximumScore,'Scheduled');
+        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status,ProtectionPasswordHash)
+VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@maximumScore,'Scheduled',@protectionPasswordHash);
 SELECT CAST(SCOPE_IDENTITY() AS INT);";
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -35,6 +37,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = dto.DurationMinutes });
         command.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(dto.Questions, JsonOptions) });
         command.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = maxScore });
+        command.Parameters.Add(new SqlParameter("@protectionPasswordHash", SqlDbType.NVarChar, 256) { Value = protectionPasswordHash });
         var id = Convert.ToInt32(await command.ExecuteScalarAsync());
         await using (var parentCommand = new SqlCommand("UPDATE dbo.PortalQuizzes SET ParentQuizId=@id WHERE QuizId=@id", connection))
         {
@@ -52,12 +55,13 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
         if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
         ValidateQuestions(dto.Questions);
+        var protectionPasswordHash = HashProtectionPassword(dto.ProtectionPassword);
         var authenticatedFaculty = await RequireFacultyAsync(dto.CreatedByAccountId, dto.LoginHistoryId);
         var createdBy = string.IsNullOrWhiteSpace(dto.CreatedByName) ? authenticatedFaculty : dto.CreatedByName.Trim();
         if (createdBy.Length > 150) throw new ArgumentException("Creator name must be 150 characters or fewer.");
 
-        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
-VALUES(NULL,@title,@createdBy,@audience,NULL,NULL,@duration,@questions,@maximumScore,'Draft');
+        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status,ProtectionPasswordHash)
+VALUES(NULL,@title,@createdBy,@audience,NULL,NULL,@duration,@questions,@maximumScore,'Draft',@protectionPasswordHash);
 SELECT CAST(SCOPE_IDENTITY() AS INT);";
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -68,6 +72,7 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = dto.DurationMinutes });
         command.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(dto.Questions, JsonOptions) });
         command.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = dto.Questions.Sum(question => question.Marks) });
+        command.Parameters.Add(new SqlParameter("@protectionPasswordHash", SqlDbType.NVarChar, 256) { Value = protectionPasswordHash });
         var id = Convert.ToInt32(await command.ExecuteScalarAsync());
         await using (var parentCommand = new SqlCommand("UPDATE dbo.PortalQuizzes SET ParentQuizId=@id WHERE QuizId=@id", connection))
         {
@@ -119,7 +124,8 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@ma
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         const string sql = @"SELECT COALESCE(q.ParentQuizId,q.QuizId),q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes,
 (SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE COALESCE(q2.ParentQuizId,q2.QuizId)=COALESCE(q.ParentQuizId,q.QuizId) AND q2.IsArchived=0 AND q2.IsScheduleArchived=0 AND q2.QuizKey IS NOT NULL) AS UsageFrequency,
-COUNT(a.AttemptId) AS AttemptCount,COALESCE(AVG(CAST(a.Score AS DECIMAL(10,2))),0) AS AverageScore
+COUNT(a.AttemptId) AS AttemptCount,COALESCE(AVG(CAST(a.Score AS DECIMAL(10,2))),0) AS AverageScore,
+CAST(CASE WHEN EXISTS(SELECT 1 FROM dbo.PortalQuizzes protection WHERE protection.QuizId=COALESCE(q.ParentQuizId,q.QuizId) AND protection.ProtectionPasswordHash IS NOT NULL) THEN 1 ELSE 0 END AS BIT) AS HasProtectionPassword
 FROM dbo.PortalQuizzes q LEFT JOIN dbo.PortalQuizAttempts a ON a.QuizId=q.QuizId
 WHERE q.IsArchived=0 AND q.IsScheduleArchived=0 AND (@quizId IS NULL OR q.QuizId=@quizId)
 GROUP BY q.ParentQuizId,q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes
@@ -138,14 +144,26 @@ ORDER BY q.CreatedAt DESC;";
             var status = starts is null || ends is null ? "Draft" : ends < now ? "Closed" : starts > now ? "Upcoming" : "Live";
             result.Add(new PortalQuizListItemDto(reader.GetInt32(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3), reader.GetString(4),
                 DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc), reader.GetString(6), reader.GetInt32(13), starts, ends,
-                reader.GetInt32(12), reader.GetBoolean(11), status, reader.GetInt32(14), reader.GetDecimal(15), reader.GetInt32(10)));
+                reader.GetInt32(12), reader.GetBoolean(11), status, reader.GetInt32(14), reader.GetDecimal(15), reader.GetInt32(10), reader.GetBoolean(16)));
         }
         return result;
     }
 
-    public async Task<PortalQuizEditDto> GetEditableAsync(int quizId, int scheduleId, string accountId, long loginHistoryId)
+    public async Task<PortalQuizEditDto> GetEditableAsync(int quizId, int scheduleId, string accountId, long loginHistoryId, string protectionPassword)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        await VerifyProtectionPasswordAsync(quizId, protectionPassword);
+        return await ReadQuizDetailsAsync(quizId, scheduleId);
+    }
+
+    public async Task<PortalQuizEditDto> GetPreviewAsync(int quizId, int scheduleId, string accountId, long loginHistoryId)
+    {
+        _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        return await ReadQuizDetailsAsync(quizId, scheduleId);
+    }
+
+    private async Task<PortalQuizEditDto> ReadQuizDetailsAsync(int quizId, int scheduleId)
+    {
         const string sql = @"SELECT s.Title,s.CreatedBy,s.TargetAudience,s.ScheduledStartAt,s.ScheduledEndAt,s.DurationMinutes,s.QuestionsJson
 FROM dbo.PortalQuizzes q JOIN dbo.PortalQuizzes s ON COALESCE(s.ParentQuizId,s.QuizId)=COALESCE(q.ParentQuizId,q.QuizId)
 WHERE q.QuizId=COALESCE(q.ParentQuizId,q.QuizId) AND q.QuizId=@id AND q.IsArchived=0 AND s.QuizId=CASE WHEN @scheduleId=0 THEN @id ELSE @scheduleId END AND s.IsArchived=0 AND s.IsScheduleArchived=0";
@@ -165,6 +183,7 @@ WHERE q.QuizId=COALESCE(q.ParentQuizId,q.QuizId) AND q.QuizId=@id AND q.IsArchiv
     public async Task UpdateAsync(int quizId, string accountId, long loginHistoryId, UpdatePortalQuizDto dto)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        await VerifyProtectionPasswordAsync(quizId, dto.ProtectionPassword ?? string.Empty);
         if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.CreatedBy) || string.IsNullOrWhiteSpace(dto.TargetAudience))
             throw new ArgumentException("Quiz title, creator, and target audience are required.");
         if (dto.CreatedBy.Trim().Length > 150) throw new ArgumentException("Creator name must be 150 characters or fewer.");
@@ -204,14 +223,77 @@ SELECT @baseUpdated;";
         throw new InvalidOperationException("A quiz with student attempts cannot be edited. Schedule a new run instead.");
     }
 
-    public async Task ArchiveAsync(int scheduleId, string accountId, long loginHistoryId)
+    public async Task ArchiveAsync(int scheduleId, string accountId, long loginHistoryId, string protectionPassword)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        await VerifyProtectionPasswordAsync(scheduleId, protectionPassword);
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var command = new SqlCommand("UPDATE dbo.PortalQuizzes SET IsScheduleArchived=1 WHERE QuizId=@id AND IsArchived=0 AND IsScheduleArchived=0", connection);
         command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = scheduleId });
         if (await command.ExecuteNonQueryAsync() != 1) throw new KeyNotFoundException("Quiz not found.");
+    }
+
+    public async Task SetOrVerifyProtectionPasswordAsync(int quizId, string accountId, long loginHistoryId, string password)
+    {
+        _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        var hash = HashProtectionPassword(password);
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var read = new SqlCommand("SELECT ProtectionPasswordHash FROM dbo.PortalQuizzes WHERE QuizId=COALESCE((SELECT ParentQuizId FROM dbo.PortalQuizzes WHERE QuizId=@id),@id) AND IsArchived=0", connection);
+        read.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+        var value = await read.ExecuteScalarAsync();
+        if (value is null) throw new KeyNotFoundException("Quiz not found.");
+        var currentHash = value == DBNull.Value ? null : Convert.ToString(value);
+        if (currentHash is null)
+        {
+            await using var set = new SqlCommand("UPDATE dbo.PortalQuizzes SET ProtectionPasswordHash=@hash WHERE QuizId=COALESCE((SELECT ParentQuizId FROM dbo.PortalQuizzes WHERE QuizId=@id),@id) AND ProtectionPasswordHash IS NULL AND IsArchived=0", connection);
+            set.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+            set.Parameters.Add(new SqlParameter("@hash", SqlDbType.NVarChar, 256) { Value = hash });
+            if (await set.ExecuteNonQueryAsync() == 1) return;
+            await using var reread = new SqlCommand("SELECT ProtectionPasswordHash FROM dbo.PortalQuizzes WHERE QuizId=COALESCE((SELECT ParentQuizId FROM dbo.PortalQuizzes WHERE QuizId=@id),@id) AND IsArchived=0", connection);
+            reread.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+            currentHash = Convert.ToString(await reread.ExecuteScalarAsync());
+        }
+        if (!VerifyProtectionPassword(password, currentHash)) throw new UnauthorizedAccessException("That quiz password is incorrect.");
+    }
+
+    private async Task VerifyProtectionPasswordAsync(int quizId, string password)
+    {
+        if (string.IsNullOrWhiteSpace(password)) throw new UnauthorizedAccessException("Enter the password for this quiz.");
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand("SELECT ProtectionPasswordHash FROM dbo.PortalQuizzes WHERE QuizId=COALESCE((SELECT ParentQuizId FROM dbo.PortalQuizzes WHERE QuizId=@id),@id) AND IsArchived=0", connection);
+        command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
+        var value = await command.ExecuteScalarAsync();
+        if (value is null) throw new KeyNotFoundException("Quiz not found.");
+        var storedHash = value == DBNull.Value ? null : Convert.ToString(value);
+        if (!VerifyProtectionPassword(password, storedHash)) throw new UnauthorizedAccessException(storedHash is null ? "Set a quiz password before editing or deleting this quiz." : "That quiz password is incorrect.");
+    }
+
+    private static string HashProtectionPassword(string? password)
+    {
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 8 || password.Length > 128)
+            throw new ArgumentException("Set a quiz password between 8 and 128 characters.");
+        const int iterations = 210_000;
+        var salt = RandomNumberGenerator.GetBytes(16);
+        var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, 32);
+        return $"{iterations}.{Convert.ToBase64String(salt)}.{Convert.ToBase64String(hash)}";
+    }
+
+    private static bool VerifyProtectionPassword(string password, string? encodedHash)
+    {
+        if (string.IsNullOrWhiteSpace(password) || string.IsNullOrWhiteSpace(encodedHash)) return false;
+        var parts = encodedHash.Split('.');
+        if (parts.Length != 3 || !int.TryParse(parts[0], out var iterations)) return false;
+        try
+        {
+            var salt = Convert.FromBase64String(parts[1]);
+            var expected = Convert.FromBase64String(parts[2]);
+            var actual = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, expected.Length);
+            return CryptographicOperations.FixedTimeEquals(actual, expected);
+        }
+        catch (FormatException) { return false; }
     }
 
     public async Task<PortalQuizAttemptDto> JoinAsync(JoinPortalQuizDto dto)

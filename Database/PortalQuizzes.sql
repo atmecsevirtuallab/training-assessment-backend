@@ -69,6 +69,11 @@ IF COL_LENGTH(N'dbo.PortalQuizzes', N'ParentQuizId') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD ParentQuizId INT NULL;
 GO
 
+-- Quiz-level edit/delete passwords are stored as salted PBKDF2 hashes. Existing rows remain unchanged.
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'ProtectionPasswordHash') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD ProtectionPasswordHash NVARCHAR(256) NULL;
+GO
+
 IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsScheduleArchived') IS NULL
     ALTER TABLE dbo.PortalQuizzes ADD IsScheduleArchived BIT NOT NULL
         CONSTRAINT DF_PortalQuizzes_IsScheduleArchived DEFAULT 0 WITH VALUES;

@@ -110,11 +110,20 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
-    [HttpGet("quizzes/{quizId:int}/edit")]
+    [HttpPost("quizzes/{quizId:int}/edit")]
     public async Task<IActionResult> GetEditablePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
-        [FromServices] QuizPortalService quizzes, [FromQuery] int scheduleId = 0)
+        [FromBody] GetPortalQuizEditRequestDto request, [FromServices] QuizPortalService quizzes)
     {
-        try { return Ok(await quizzes.GetEditableAsync(quizId, scheduleId, accountId, loginHistoryId)); }
+        try { return Ok(await quizzes.GetEditableAsync(quizId, request.ScheduleId, accountId, loginHistoryId, request.ProtectionPassword)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpGet("quizzes/{quizId:int}/preview")]
+    public async Task<IActionResult> GetPortalQuizPreview(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromQuery] int scheduleId, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.GetPreviewAsync(quizId, scheduleId, accountId, loginHistoryId)); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
@@ -131,12 +140,22 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
-    [HttpDelete("quizzes/{quizId:int}")]
+    [HttpPost("quizzes/{quizId:int}/archive")]
     public async Task<IActionResult> ArchivePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
-        [FromServices] QuizPortalService quizzes)
+        [FromBody] SetPortalQuizProtectionPasswordDto request, [FromServices] QuizPortalService quizzes)
     {
-        try { await quizzes.ArchiveAsync(quizId, accountId, loginHistoryId); return Ok(new { archived = true }); }
+        try { await quizzes.ArchiveAsync(quizId, accountId, loginHistoryId, request.Password); return Ok(new { archived = true }); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
+    [HttpPost("quizzes/{quizId:int}/protection-password")]
+    public async Task<IActionResult> SetOrVerifyPortalQuizProtectionPassword(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromBody] SetPortalQuizProtectionPasswordDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { await quizzes.SetOrVerifyProtectionPasswordAsync(quizId, accountId, loginHistoryId, dto.Password); return Ok(new { authorized = true }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
