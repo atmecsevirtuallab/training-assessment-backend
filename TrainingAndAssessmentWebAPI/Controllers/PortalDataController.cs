@@ -76,6 +76,7 @@ public sealed class PortalDataController : ControllerBase
     }
 
     [HttpPost("quizzes")]
+    [RequestSizeLimit(100 * 1024 * 1024)]
     public async Task<IActionResult> CreatePortalQuiz([FromBody] CreatePortalQuizDto dto, [FromServices] QuizPortalService quizzes)
     {
         try { return Ok(await quizzes.CreateAsync(dto)); }
@@ -84,6 +85,7 @@ public sealed class PortalDataController : ControllerBase
     }
 
     [HttpPost("quizzes/drafts")]
+    [RequestSizeLimit(100 * 1024 * 1024)]
     public async Task<IActionResult> CreatePortalQuizDraft([FromBody] CreatePortalQuizDraftDto dto, [FromServices] QuizPortalService quizzes)
     {
         try { return Ok(await quizzes.CreateDraftAsync(dto)); }
@@ -118,6 +120,7 @@ public sealed class PortalDataController : ControllerBase
     }
 
     [HttpPut("quizzes/{quizId:int}")]
+    [RequestSizeLimit(100 * 1024 * 1024)]
     public async Task<IActionResult> UpdatePortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
         [FromBody] UpdatePortalQuizDto dto, [FromServices] QuizPortalService quizzes)
     {

@@ -274,7 +274,7 @@ SELECT @baseUpdated;";
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(questionsJson, JsonOptions) ?? [];
             return new PortalQuizAttemptDto(attemptId, quizId, title, dto.QuizKey.Trim().ToUpperInvariant(), ends, startedAt, durationMinutes,
                 questions.Select(question => new PortalQuizQuestionViewDto(question.QuestionLabel, question.QuestionText, question.Options,
-                    question.AnswerTimeSeconds, question.Marks, question.QuestionType)).ToList());
+                    question.AnswerTimeSeconds, question.Marks, question.QuestionType, question.Images ?? [])).ToList());
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
@@ -520,6 +520,8 @@ AND a.Status='Active' AND r.RoleName IN ('Trainer','HOD','Admin')";
         {
             if (string.IsNullOrWhiteSpace(question.QuestionText) || question.Options.Count < 2 || question.Options.Any(string.IsNullOrWhiteSpace))
                 throw new ArgumentException("Each question needs text and at least two non-empty options.");
+            if (question.Images?.Any(image => !IsValidQuestionImage(image)) == true)
+                throw new ArgumentException("Question images must be valid base64 image data URLs.");
             if (question.Marks < 1 || question.AnswerTimeSeconds < 5) throw new ArgumentException("Each question needs positive marks and at least five seconds.");
             var correct = question.QuestionType.Equals("Multiple Choice", StringComparison.OrdinalIgnoreCase)
                 ? question.CorrectOptionIndexes
@@ -527,5 +529,19 @@ AND a.Status='Active' AND r.RoleName IN ('Trainer','HOD','Admin')";
             if (correct.Count == 0 || correct.Any(index => index < 0 || index >= question.Options.Count))
                 throw new ArgumentException("Select a valid correct answer for every question.");
         }
+    }
+
+    private static bool IsValidQuestionImage(string? image)
+    {
+        if (string.IsNullOrWhiteSpace(image)) return false;
+        var comma = image.IndexOf(',');
+        if (comma < 0 || !image[..comma].EndsWith(";base64", StringComparison.OrdinalIgnoreCase)) return false;
+        var header = image[..comma];
+        if (!header.StartsWith("data:image/", StringComparison.OrdinalIgnoreCase)) return false;
+        var payload = image.AsSpan(comma + 1);
+        if (payload.IsEmpty) return false;
+        foreach (var character in payload)
+            if (!(char.IsAsciiLetterOrDigit(character) || character is '+' or '/' or '=')) return false;
+        return true;
     }
 }

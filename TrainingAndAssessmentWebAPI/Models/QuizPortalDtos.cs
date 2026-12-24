@@ -8,7 +8,8 @@ public sealed record QuizQuestionDto(
     int Marks,
     string QuestionType,
     int? CorrectOptionIndex,
-    List<int> CorrectOptionIndexes);
+    List<int> CorrectOptionIndexes,
+    List<string>? Images = null);
 
 public sealed record CreatePortalQuizDto(
     string Title,
@@ -54,7 +55,7 @@ public sealed record PortalQuizListItemDto(
     int MaximumScore);
 
 public sealed record JoinPortalQuizDto(string QuizKey, string Name, string Usn, string Semester, string Section, string Department = "");
-public sealed record PortalQuizQuestionViewDto(string QuestionLabel, string QuestionText, List<string> Options, int AnswerTimeSeconds, int Marks, string QuestionType);
+public sealed record PortalQuizQuestionViewDto(string QuestionLabel, string QuestionText, List<string> Options, int AnswerTimeSeconds, int Marks, string QuestionType, List<string>? Images = null);
 public sealed record PortalQuizAttemptDto(long AttemptId, int QuizId, string Title, string QuizKey, DateTime ScheduledEndAt, DateTime StartedAt, int DurationMinutes, List<PortalQuizQuestionViewDto> Questions);
 public sealed record SubmitPortalQuizDto(List<List<int>> Answers);
 public sealed record PortalQuizSubmissionConfirmationDto(string Message);
