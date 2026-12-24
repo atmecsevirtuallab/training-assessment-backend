@@ -208,7 +208,7 @@ public sealed class PortalDataController : ControllerBase
     public async Task<IActionResult> Login([FromBody] LoginRequestDto dto, [FromServices] QuizCoordinatorSessionStore coordinatorSessions)
     {
         if (string.Equals(dto.Role, "Trainer", StringComparison.OrdinalIgnoreCase)
-            && string.Equals(dto.Username, "coordinator", StringComparison.OrdinalIgnoreCase))
+            && coordinatorSessions.IsCoordinatorUsername(dto.Username))
         {
             var sessionId = coordinatorSessions.TryCreateSession(dto.Username, dto.Password);
             if (sessionId is null) return Unauthorized(new { message = "Invalid username, password, or role." });

@@ -6,16 +6,24 @@ namespace TrainingAndAssessmentWebAPI.Services;
 public sealed class QuizCoordinatorSessionStore(IConfiguration configuration)
 {
     private const string DefaultPasswordHash = "CC0B3109F6713C8732BAF4D6AC675D75D43B1E78EF951E0D48003BD5332C7E17";
+    private const string DefaultCoordinatorUsername = "QCoordinator";
     private const string CoordinatorAccountPrefix = "QUIZ_COORDINATOR.";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
 
     public sealed record CoordinatorSession(string AccountId, long LoginHistoryId);
 
+    public bool IsCoordinatorUsername(string? username)
+    {
+        var configuredUsername = configuration["QuizCoordinator:Username"] ?? DefaultCoordinatorUsername;
+        return !string.IsNullOrWhiteSpace(username)
+            && string.Equals(username.Trim(), configuredUsername, StringComparison.OrdinalIgnoreCase);
+    }
+
     public CoordinatorSession? TryCreateSession(string username, string password)
     {
         if (string.IsNullOrWhiteSpace(username) || password is null) return null;
         var configuredHash = configuration["QuizCoordinator:PasswordHash"] ?? DefaultPasswordHash;
-        if (!string.Equals(username.Trim(), "coordinator", StringComparison.OrdinalIgnoreCase)) return null;
+        if (!IsCoordinatorUsername(username)) return null;
 
         byte[] expectedHash;
         try { expectedHash = Convert.FromHexString(configuredHash); }
