@@ -22,21 +22,30 @@ public sealed record CreatePortalQuizDto(
     string? QuizKey = null,
     string? CreatedByName = null);
 
+public sealed record CreatePortalQuizDraftDto(
+    string Title,
+    string CreatedByAccountId,
+    long LoginHistoryId,
+    string TargetAudience,
+    int DurationMinutes,
+    List<QuizQuestionDto> Questions,
+    string? CreatedByName = null);
+
 public sealed record SchedulePortalQuizDto(DateTime ScheduledStartAt, DateTime ScheduledEndAt, int DurationMinutes, string? QuizKey = null);
-public sealed record UpdatePortalQuizDto(string Title, string CreatedBy, string TargetAudience, DateTime ScheduledStartAt, DateTime ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions, int ScheduleId = 0);
-public sealed record PortalQuizEditDto(int QuizId, int ScheduleId, string Title, string CreatedBy, string TargetAudience, DateTime ScheduledStartAt, DateTime ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions);
+public sealed record UpdatePortalQuizDto(string Title, string CreatedBy, string TargetAudience, DateTime? ScheduledStartAt, DateTime? ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions, int ScheduleId = 0);
+public sealed record PortalQuizEditDto(int QuizId, int ScheduleId, string Title, string CreatedBy, string TargetAudience, DateTime? ScheduledStartAt, DateTime? ScheduledEndAt, int DurationMinutes, List<QuizQuestionDto> Questions);
 
 public sealed record PortalQuizListItemDto(
     int QuizId,
     int ScheduleId,
-    string QuizKey,
+    string? QuizKey,
     string Title,
     string CreatedBy,
     DateTime CreatedAt,
     string TargetAudience,
     int UsageFrequency,
-    DateTime ScheduledStartAt,
-    DateTime ScheduledEndAt,
+    DateTime? ScheduledStartAt,
+    DateTime? ScheduledEndAt,
     int DurationMinutes,
     bool ResultsPublished,
     string Status,

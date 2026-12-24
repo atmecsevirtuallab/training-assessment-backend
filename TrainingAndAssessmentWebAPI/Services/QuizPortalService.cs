@@ -44,6 +44,39 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         return (await GetListAsync(dto.CreatedByAccountId, dto.LoginHistoryId, id)).Single();
     }
 
+    public async Task<PortalQuizListItemDto> CreateDraftAsync(CreatePortalQuizDraftDto dto)
+    {
+        if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.CreatedByAccountId) ||
+            dto.LoginHistoryId <= 0 || string.IsNullOrWhiteSpace(dto.TargetAudience))
+            throw new ArgumentException("Quiz title, faculty session, and target audience are required.");
+        if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
+        if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
+        ValidateQuestions(dto.Questions);
+        var authenticatedFaculty = await RequireFacultyAsync(dto.CreatedByAccountId, dto.LoginHistoryId);
+        var createdBy = string.IsNullOrWhiteSpace(dto.CreatedByName) ? authenticatedFaculty : dto.CreatedByName.Trim();
+        if (createdBy.Length > 150) throw new ArgumentException("Creator name must be 150 characters or fewer.");
+
+        const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status)
+VALUES(NULL,@title,@createdBy,@audience,NULL,NULL,@duration,@questions,@maximumScore,'Draft');
+SELECT CAST(SCOPE_IDENTITY() AS INT);";
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add(new SqlParameter("@title", SqlDbType.NVarChar, 200) { Value = dto.Title.Trim() });
+        command.Parameters.Add(new SqlParameter("@createdBy", SqlDbType.NVarChar, 150) { Value = createdBy });
+        command.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = dto.TargetAudience.Trim() });
+        command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = dto.DurationMinutes });
+        command.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(dto.Questions, JsonOptions) });
+        command.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = dto.Questions.Sum(question => question.Marks) });
+        var id = Convert.ToInt32(await command.ExecuteScalarAsync());
+        await using (var parentCommand = new SqlCommand("UPDATE dbo.PortalQuizzes SET ParentQuizId=@id WHERE QuizId=@id", connection))
+        {
+            parentCommand.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = id });
+            await parentCommand.ExecuteNonQueryAsync();
+        }
+        return (await GetListAsync(dto.CreatedByAccountId, dto.LoginHistoryId, id)).Single();
+    }
+
     public async Task<PortalQuizListItemDto> ScheduleAgainAsync(int quizId, string accountId, long loginHistoryId, SchedulePortalQuizDto schedule)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
@@ -85,7 +118,7 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@ma
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         const string sql = @"SELECT COALESCE(q.ParentQuizId,q.QuizId),q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes,
-(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE COALESCE(q2.ParentQuizId,q2.QuizId)=COALESCE(q.ParentQuizId,q.QuizId) AND q2.IsArchived=0 AND q2.IsScheduleArchived=0) AS UsageFrequency,
+(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE COALESCE(q2.ParentQuizId,q2.QuizId)=COALESCE(q.ParentQuizId,q.QuizId) AND q2.IsArchived=0 AND q2.IsScheduleArchived=0 AND q2.QuizKey IS NOT NULL) AS UsageFrequency,
 COUNT(a.AttemptId) AS AttemptCount,COALESCE(AVG(CAST(a.Score AS DECIMAL(10,2))),0) AS AverageScore
 FROM dbo.PortalQuizzes q LEFT JOIN dbo.PortalQuizAttempts a ON a.QuizId=q.QuizId
 WHERE q.IsArchived=0 AND q.IsScheduleArchived=0 AND (@quizId IS NULL OR q.QuizId=@quizId)
@@ -99,11 +132,11 @@ ORDER BY q.CreatedAt DESC;";
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            var starts = DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc);
-            var ends = DateTime.SpecifyKind(reader.GetDateTime(8), DateTimeKind.Utc);
+            var starts = reader.IsDBNull(7) ? (DateTime?)null : DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc);
+            var ends = reader.IsDBNull(8) ? (DateTime?)null : DateTime.SpecifyKind(reader.GetDateTime(8), DateTimeKind.Utc);
             var now = DateTime.UtcNow;
-            var status = ends < now ? "Closed" : starts > now ? "Upcoming" : "Live";
-            result.Add(new PortalQuizListItemDto(reader.GetInt32(0), reader.GetInt32(1), reader.GetString(2), reader.GetString(3), reader.GetString(4),
+            var status = starts is null || ends is null ? "Draft" : ends < now ? "Closed" : starts > now ? "Upcoming" : "Live";
+            result.Add(new PortalQuizListItemDto(reader.GetInt32(0), reader.GetInt32(1), reader.IsDBNull(2) ? null : reader.GetString(2), reader.GetString(3), reader.GetString(4),
                 DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc), reader.GetString(6), reader.GetInt32(13), starts, ends,
                 reader.GetInt32(12), reader.GetBoolean(11), status, reader.GetInt32(14), reader.GetDecimal(15), reader.GetInt32(10)));
         }
@@ -124,7 +157,8 @@ WHERE q.QuizId=COALESCE(q.ParentQuizId,q.QuizId) AND q.QuizId=@id AND q.IsArchiv
         await using var reader = await command.ExecuteReaderAsync();
         if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz not found.");
         return new PortalQuizEditDto(quizId, scheduleId == 0 ? quizId : scheduleId, reader.GetString(0), reader.GetString(1), reader.GetString(2),
-            DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc), DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc),
+            reader.IsDBNull(3) ? null : DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc),
+            reader.IsDBNull(4) ? null : DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc),
             reader.GetInt32(5), JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(6), JsonOptions) ?? []);
     }
 
@@ -134,16 +168,19 @@ WHERE q.QuizId=COALESCE(q.ParentQuizId,q.QuizId) AND q.QuizId=@id AND q.IsArchiv
         if (string.IsNullOrWhiteSpace(dto.Title) || string.IsNullOrWhiteSpace(dto.CreatedBy) || string.IsNullOrWhiteSpace(dto.TargetAudience))
             throw new ArgumentException("Quiz title, creator, and target audience are required.");
         if (dto.CreatedBy.Trim().Length > 150) throw new ArgumentException("Creator name must be 150 characters or fewer.");
-        if (dto.ScheduledEndAt <= dto.ScheduledStartAt) throw new ArgumentException("Quiz end time must be after its start time.");
+        if (dto.ScheduledStartAt.HasValue != dto.ScheduledEndAt.HasValue)
+            throw new ArgumentException("Provide both schedule dates or leave both empty to save an unscheduled quiz.");
+        if (dto.ScheduledStartAt.HasValue && dto.ScheduledEndAt <= dto.ScheduledStartAt)
+            throw new ArgumentException("Quiz end time must be after its start time.");
         if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
         if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
         ValidateQuestions(dto.Questions);
         var sql = @"DECLARE @baseUpdated INT=0;
 UPDATE dbo.PortalQuizzes
-SET Title=@title,CreatedBy=@createdBy,TargetAudience=@audience,QuestionsJson=@questions,MaximumScore=@maximumScore
+SET Title=@title,CreatedBy=@createdBy,TargetAudience=@audience,DurationMinutes=@duration,QuestionsJson=@questions,MaximumScore=@maximumScore
 WHERE COALESCE(ParentQuizId,QuizId)=@id AND IsArchived=0 AND IsScheduleArchived=0 AND NOT EXISTS(SELECT 1 FROM dbo.PortalQuizAttempts a JOIN dbo.PortalQuizzes q2 ON q2.QuizId=a.QuizId WHERE COALESCE(q2.ParentQuizId,q2.QuizId)=@id);
 SET @baseUpdated=@@ROWCOUNT;
-IF @baseUpdated>0
+IF @baseUpdated>0 AND @startAt IS NOT NULL AND @endAt IS NOT NULL
 UPDATE dbo.PortalQuizzes SET ScheduledStartAt=@startAt,ScheduledEndAt=@endAt,DurationMinutes=@duration
 WHERE QuizId=@scheduleId AND COALESCE(ParentQuizId,QuizId)=@id AND IsArchived=0 AND IsScheduleArchived=0;
 SELECT @baseUpdated;";
@@ -153,8 +190,8 @@ SELECT @baseUpdated;";
         command.Parameters.Add(new SqlParameter("@title", SqlDbType.NVarChar, 200) { Value = dto.Title.Trim() });
         command.Parameters.Add(new SqlParameter("@createdBy", SqlDbType.NVarChar, 150) { Value = dto.CreatedBy.Trim() });
         command.Parameters.Add(new SqlParameter("@audience", SqlDbType.NVarChar, 200) { Value = dto.TargetAudience.Trim() });
-        command.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = dto.ScheduledStartAt.ToUniversalTime() });
-        command.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = dto.ScheduledEndAt.ToUniversalTime() });
+        command.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = dto.ScheduledStartAt.HasValue ? dto.ScheduledStartAt.Value.ToUniversalTime() : DBNull.Value });
+        command.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = dto.ScheduledEndAt.HasValue ? dto.ScheduledEndAt.Value.ToUniversalTime() : DBNull.Value });
         command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = dto.DurationMinutes });
         command.Parameters.Add(new SqlParameter("@questions", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(dto.Questions, JsonOptions) });
         command.Parameters.Add(new SqlParameter("@maximumScore", SqlDbType.Int) { Value = dto.Questions.Sum(question => question.Marks) });

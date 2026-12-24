@@ -83,6 +83,14 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
+    [HttpPost("quizzes/drafts")]
+    public async Task<IActionResult> CreatePortalQuizDraft([FromBody] CreatePortalQuizDraftDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.CreateDraftAsync(dto)); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
     [HttpPost("quizzes/{quizId:int}/schedule")]
     public async Task<IActionResult> SchedulePortalQuizAgain(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
         [FromBody] SchedulePortalQuizDto dto, [FromServices] QuizPortalService quizzes)

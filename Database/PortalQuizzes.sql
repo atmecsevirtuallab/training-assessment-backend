@@ -8,22 +8,39 @@ BEGIN
     CREATE TABLE dbo.PortalQuizzes
     (
         QuizId INT IDENTITY(1,1) NOT NULL CONSTRAINT PK_PortalQuizzes PRIMARY KEY,
-        QuizKey NVARCHAR(12) NOT NULL,
+        QuizKey NVARCHAR(12) NULL,
         Title NVARCHAR(200) NOT NULL,
         CreatedBy NVARCHAR(150) NOT NULL,
         CreatedAt DATETIME2(0) NOT NULL CONSTRAINT DF_PortalQuizzes_CreatedAt DEFAULT SYSUTCDATETIME(),
         TargetAudience NVARCHAR(200) NOT NULL,
-        ScheduledStartAt DATETIME2(0) NOT NULL,
-        ScheduledEndAt DATETIME2(0) NOT NULL,
+        ScheduledStartAt DATETIME2(0) NULL,
+        ScheduledEndAt DATETIME2(0) NULL,
         DurationMinutes INT NOT NULL CONSTRAINT DF_PortalQuizzes_DurationMinutes DEFAULT 30,
         QuestionsJson NVARCHAR(MAX) NOT NULL,
         MaximumScore INT NOT NULL,
         IsResultsPublished BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsResultsPublished DEFAULT 0,
         IsArchived BIT NOT NULL CONSTRAINT DF_PortalQuizzes_IsArchived DEFAULT 0,
-        Status NVARCHAR(20) NOT NULL CONSTRAINT DF_PortalQuizzes_Status DEFAULT 'Scheduled',
-        CONSTRAINT UQ_PortalQuizzes_QuizKey UNIQUE (QuizKey)
+        Status NVARCHAR(20) NOT NULL CONSTRAINT DF_PortalQuizzes_Status DEFAULT 'Draft'
     );
 END;
+GO
+
+-- Draft quizzes have no schedule key or date window. Existing scheduled rows remain intact.
+IF OBJECT_ID(N'dbo.UQ_PortalQuizzes_QuizKey', N'UQ') IS NOT NULL
+    ALTER TABLE dbo.PortalQuizzes DROP CONSTRAINT UQ_PortalQuizzes_QuizKey;
+GO
+
+IF EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.PortalQuizzes') AND name=N'UX_PortalQuizzes_QuizKey')
+    DROP INDEX UX_PortalQuizzes_QuizKey ON dbo.PortalQuizzes;
+GO
+
+ALTER TABLE dbo.PortalQuizzes ALTER COLUMN QuizKey NVARCHAR(12) NULL;
+ALTER TABLE dbo.PortalQuizzes ALTER COLUMN ScheduledStartAt DATETIME2(0) NULL;
+ALTER TABLE dbo.PortalQuizzes ALTER COLUMN ScheduledEndAt DATETIME2(0) NULL;
+GO
+
+CREATE UNIQUE NONCLUSTERED INDEX UX_PortalQuizzes_QuizKey
+    ON dbo.PortalQuizzes(QuizKey) WHERE QuizKey IS NOT NULL;
 GO
 
 IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsArchived') IS NULL
