@@ -44,7 +44,9 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         if (schedule.ScheduledEndAt <= schedule.ScheduledStartAt) throw new ArgumentException("The end time must be after the start time.");
         if (schedule.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
-        var key = await ValidateRequestedKeyAsync(schedule.QuizKey);
+        var key = string.IsNullOrWhiteSpace(schedule.QuizKey)
+            ? await GenerateKeyAsync()
+            : await ValidateRequestedKeyAsync(schedule.QuizKey);
         string title; string audience; string questionsJson; string creator; int maximumScore;
         await using (var connection = new SqlConnection(_connectionString))
         {
@@ -77,8 +79,7 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@ma
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         const string sql = @"SELECT q.QuizId,q.QuizKey,q.Title,q.CreatedBy,q.CreatedAt,q.TargetAudience,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,q.MaximumScore,q.IsResultsPublished,q.DurationMinutes,
-(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy AND q2.IsArchived=0
- AND EXISTS(SELECT 1 FROM dbo.PortalQuizAttempts a2 WHERE a2.QuizId=q2.QuizId)) AS UsageFrequency,
+(SELECT COUNT(1) FROM dbo.PortalQuizzes q2 WHERE q2.Title=q.Title AND q2.CreatedBy=q.CreatedBy AND q2.IsArchived=0) AS UsageFrequency,
 COUNT(a.AttemptId) AS AttemptCount,COALESCE(AVG(CAST(a.Score AS DECIMAL(10,2))),0) AS AverageScore
 FROM dbo.PortalQuizzes q LEFT JOIN dbo.PortalQuizAttempts a ON a.QuizId=q.QuizId
 WHERE q.IsArchived=0 AND (@quizId IS NULL OR q.QuizId=@quizId)
