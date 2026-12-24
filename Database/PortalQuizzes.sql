@@ -46,6 +46,17 @@ BEGIN
 END;
 GO
 
+-- Supports reusable quizzes with separate scheduled instances.
+-- These additive changes preserve all existing quiz and attempt data.
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'ParentQuizId') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD ParentQuizId INT NULL;
+GO
+
+IF COL_LENGTH(N'dbo.PortalQuizzes', N'IsScheduleArchived') IS NULL
+    ALTER TABLE dbo.PortalQuizzes ADD IsScheduleArchived BIT NOT NULL
+        CONSTRAINT DF_PortalQuizzes_IsScheduleArchived DEFAULT 0 WITH VALUES;
+GO
+
 IF OBJECT_ID(N'dbo.PortalQuizAttempts', N'U') IS NULL
 BEGIN
     CREATE TABLE dbo.PortalQuizAttempts
