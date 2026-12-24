@@ -103,6 +103,16 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
+    [HttpPut("quizzes/{quizId:int}/schedule/{scheduleId:int}")]
+    public async Task<IActionResult> UpdatePortalQuizSchedule(int quizId, int scheduleId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromBody] SchedulePortalQuizDto dto, [FromServices] QuizPortalService quizzes)
+    {
+        try { await quizzes.UpdateScheduleAsync(quizId, scheduleId, accountId, loginHistoryId, dto); return Ok(new { updated = true }); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (ArgumentException ex) { return BadRequest(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
     [HttpGet("quizzes")]
     public async Task<IActionResult> GetPortalQuizzes([FromQuery] string accountId, [FromQuery] long loginHistoryId, [FromServices] QuizPortalService quizzes)
     {

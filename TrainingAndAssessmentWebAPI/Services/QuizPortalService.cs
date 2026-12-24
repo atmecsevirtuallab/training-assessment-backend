@@ -119,6 +119,25 @@ VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@ma
         return (await GetListAsync(accountId, loginHistoryId, newId)).Single();
     }
 
+    public async Task UpdateScheduleAsync(int quizId, int scheduleId, string accountId, long loginHistoryId, SchedulePortalQuizDto schedule)
+    {
+        _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        if (schedule.ScheduledEndAt <= schedule.ScheduledStartAt) throw new ArgumentException("The end time must be after the start time.");
+        if (schedule.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        const string sql = @"UPDATE dbo.PortalQuizzes
+SET ScheduledStartAt=@startAt,ScheduledEndAt=@endAt,DurationMinutes=@duration
+WHERE QuizId=@scheduleId AND COALESCE(ParentQuizId,QuizId)=@quizId AND QuizKey IS NOT NULL AND IsArchived=0 AND IsScheduleArchived=0;";
+        await using var command = new SqlCommand(sql, connection);
+        command.Parameters.Add(new SqlParameter("@startAt", SqlDbType.DateTime2) { Value = schedule.ScheduledStartAt.ToUniversalTime() });
+        command.Parameters.Add(new SqlParameter("@endAt", SqlDbType.DateTime2) { Value = schedule.ScheduledEndAt.ToUniversalTime() });
+        command.Parameters.Add(new SqlParameter("@duration", SqlDbType.Int) { Value = schedule.DurationMinutes });
+        command.Parameters.Add(new SqlParameter("@scheduleId", SqlDbType.Int) { Value = scheduleId });
+        command.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
+        if (await command.ExecuteNonQueryAsync() != 1) throw new KeyNotFoundException("Scheduled quiz run not found.");
+    }
+
     public async Task<List<PortalQuizListItemDto>> GetListAsync(string accountId, long loginHistoryId, int? quizId = null)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
