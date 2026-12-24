@@ -251,26 +251,26 @@ SELECT @baseUpdated;";
         }
     }
 
-    public async Task<PortalQuizResultDto> SubmitAsync(long attemptId, SubmitPortalQuizDto dto)
+    public async Task<PortalQuizSubmissionConfirmationDto> SubmitAsync(long attemptId, SubmitPortalQuizDto dto)
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
         try
         {
-            const string lookup = @"SELECT q.Title,q.QuestionsJson,a.SubmittedAt,a.IsBlacklisted,a.StartedAt,q.DurationMinutes,q.ScheduledEndAt FROM dbo.PortalQuizAttempts a JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId WHERE a.AttemptId=@attemptId";
-            string title; string json; DateTime startedAt; DateTime scheduledEndAt; int durationMinutes;
+            const string lookup = @"SELECT q.QuestionsJson,a.SubmittedAt,a.IsBlacklisted,a.StartedAt,q.DurationMinutes,q.ScheduledEndAt FROM dbo.PortalQuizAttempts a JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId WHERE a.AttemptId=@attemptId";
+            string json; DateTime startedAt; DateTime scheduledEndAt; int durationMinutes;
             await using (var command = new SqlCommand(lookup, connection, transaction))
             {
                 command.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
                 await using var reader = await command.ExecuteReaderAsync();
                 if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz attempt not found.");
-                title = reader.GetString(0); json = reader.GetString(1);
-                if (reader.GetBoolean(3)) throw new InvalidOperationException("This attempt has been blocked by the faculty.");
-                if (!reader.IsDBNull(2)) throw new InvalidOperationException("This quiz attempt has already been submitted.");
-                startedAt = DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc);
-                durationMinutes = reader.GetInt32(5);
-                scheduledEndAt = DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc);
+                json = reader.GetString(0);
+                if (reader.GetBoolean(2)) throw new InvalidOperationException("This attempt has been blocked by the faculty.");
+                if (!reader.IsDBNull(1)) throw new InvalidOperationException("This quiz attempt has already been submitted.");
+                startedAt = DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc);
+                durationMinutes = reader.GetInt32(4);
+                scheduledEndAt = DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc);
             }
             if (DateTime.UtcNow > new[] { startedAt.AddMinutes(durationMinutes), scheduledEndAt }.Min().AddSeconds(10))
                 throw new InvalidOperationException("The whole-quiz time limit has ended.");
@@ -294,7 +294,7 @@ SELECT @baseUpdated;";
                 if (await command.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException("This quiz attempt has already been submitted.");
             }
             await transaction.CommitAsync();
-            return new PortalQuizResultDto(attemptId, title, score, questions.Sum(question => question.Marks), submittedAt);
+            return new PortalQuizSubmissionConfirmationDto("The quiz has been successfully submitted. Wait for the results announcement.");
         }
         catch
         {
