@@ -278,9 +278,14 @@ public sealed class PortalDataController : ControllerBase
     }
 
     [HttpPost("auth/logout")]
-    public async Task<IActionResult> Logout([FromBody] LogoutRequestDto dto)
+    public async Task<IActionResult> Logout([FromBody] LogoutRequestDto dto, [FromServices] QuizCoordinatorSessionStore coordinatorSessions)
     {
         if (dto.LoginHistoryId <= 0) return BadRequest(new { message = "A valid login session is required." });
+        if (!string.IsNullOrWhiteSpace(dto.AccountId) && coordinatorSessions.IsCoordinatorAccount(dto.AccountId))
+        {
+            coordinatorSessions.RevokeSession(dto.AccountId, dto.LoginHistoryId);
+            return Ok(new { message = "Coordinator sign-out completed." });
+        }
         await _repository.RecordLogoutAsync(dto.LoginHistoryId);
         return Ok(new { message = "Logout recorded successfully." });
     }

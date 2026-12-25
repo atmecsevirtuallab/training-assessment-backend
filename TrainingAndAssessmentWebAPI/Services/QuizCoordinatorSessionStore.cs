@@ -1,5 +1,6 @@
 using System.Security.Cryptography;
 using System.Text;
+using System.Collections.Concurrent;
 
 namespace TrainingAndAssessmentWebAPI.Services;
 
@@ -9,6 +10,7 @@ public sealed class QuizCoordinatorSessionStore(IConfiguration configuration)
     private const string DefaultCoordinatorUsername = "QCoordinator";
     private const string CoordinatorAccountPrefix = "QUIZ_COORDINATOR.";
     private static readonly TimeSpan SessionLifetime = TimeSpan.FromHours(8);
+    private readonly ConcurrentDictionary<string, byte> revokedSessions = new(StringComparer.Ordinal);
 
     public sealed record CoordinatorSession(string AccountId, long LoginHistoryId);
 
@@ -40,7 +42,7 @@ public sealed class QuizCoordinatorSessionStore(IConfiguration configuration)
 
     public bool IsActive(string accountId, long sessionId)
     {
-        if (sessionId <= 0 || !accountId.StartsWith(CoordinatorAccountPrefix, StringComparison.Ordinal)) return false;
+        if (sessionId <= 0 || !accountId.StartsWith(CoordinatorAccountPrefix, StringComparison.Ordinal) || revokedSessions.ContainsKey(accountId)) return false;
         var separator = accountId.IndexOf('.', CoordinatorAccountPrefix.Length);
         if (separator < 0 || !long.TryParse(accountId.AsSpan(CoordinatorAccountPrefix.Length, separator - CoordinatorAccountPrefix.Length), out var expiresAt)
             || expiresAt != sessionId || expiresAt <= DateTimeOffset.UtcNow.ToUnixTimeSeconds()
@@ -55,6 +57,13 @@ public sealed class QuizCoordinatorSessionStore(IConfiguration configuration)
     }
 
     public bool IsCoordinatorAccount(string accountId) => accountId.StartsWith(CoordinatorAccountPrefix, StringComparison.Ordinal);
+
+    public bool RevokeSession(string accountId, long sessionId)
+    {
+        if (!IsActive(accountId, sessionId)) return false;
+        revokedSessions.TryAdd(accountId, 0);
+        return true;
+    }
 
     private byte[] GetSigningKey(string passwordHash)
     {
