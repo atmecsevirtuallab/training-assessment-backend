@@ -292,8 +292,8 @@ SELECT @baseUpdated;";
 
     private static string HashProtectionPassword(string? password)
     {
-        if (string.IsNullOrWhiteSpace(password) || password.Length < 8 || password.Length > 128)
-            throw new ArgumentException("Set a quiz password between 8 and 128 characters.");
+        if (string.IsNullOrWhiteSpace(password) || password.Length < 7 || password.Length > 128)
+            throw new ArgumentException("Set a quiz password between 7 and 128 characters.");
         const int iterations = 210_000;
         var salt = RandomNumberGenerator.GetBytes(16);
         var hash = Rfc2898DeriveBytes.Pbkdf2(password, salt, iterations, HashAlgorithmName.SHA256, 32);
