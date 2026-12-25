@@ -53,8 +53,8 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
             dto.LoginHistoryId <= 0 || string.IsNullOrWhiteSpace(dto.TargetAudience))
             throw new ArgumentException("Quiz title, faculty session, and target audience are required.");
         if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
-        if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
-        ValidateQuestions(dto.Questions);
+        if (dto.Questions is null) throw new ArgumentException("Questions cannot be null.");
+        if (dto.Questions.Count > 0) ValidateQuestions(dto.Questions);
         var protectionPasswordHash = HashProtectionPassword(dto.ProtectionPassword);
         var authenticatedFaculty = await RequireFacultyAsync(dto.CreatedByAccountId, dto.LoginHistoryId);
         var createdBy = string.IsNullOrWhiteSpace(dto.CreatedByName) ? authenticatedFaculty : dto.CreatedByName.Trim();
@@ -100,6 +100,8 @@ SELECT CAST(SCOPE_IDENTITY() AS INT);";
             if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz not found.");
             title = reader.GetString(0); audience = reader.GetString(1); questionsJson = reader.GetString(2); maximumScore = reader.GetInt32(3); creator = reader.GetString(4);
         }
+        var savedQuestions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(questionsJson, JsonOptions) ?? [];
+        if (savedQuestions.Count == 0) throw new InvalidOperationException("Add and save at least one question before scheduling this quiz.");
         const string sql = @"INSERT INTO dbo.PortalQuizzes(QuizKey,Title,CreatedBy,TargetAudience,ScheduledStartAt,ScheduledEndAt,DurationMinutes,QuestionsJson,MaximumScore,Status,ParentQuizId)
 VALUES(@key,@title,@createdBy,@audience,@startAt,@endAt,@duration,@questions,@maximumScore,'Scheduled',@parentId); SELECT CAST(SCOPE_IDENTITY() AS INT);";
         await using var insertConnection = new SqlConnection(_connectionString);
@@ -211,8 +213,8 @@ WHERE q.QuizId=COALESCE(q.ParentQuizId,q.QuizId) AND q.QuizId=@id AND q.IsArchiv
         if (dto.ScheduledStartAt.HasValue && dto.ScheduledEndAt <= dto.ScheduledStartAt)
             throw new ArgumentException("Quiz end time must be after its start time.");
         if (dto.DurationMinutes is < 1 or > 300) throw new ArgumentException("Quiz duration must be between 1 and 300 minutes.");
-        if (dto.Questions is null || dto.Questions.Count == 0) throw new ArgumentException("Add at least one question.");
-        ValidateQuestions(dto.Questions);
+        if (dto.Questions is null) throw new ArgumentException("Questions cannot be null.");
+        if (dto.Questions.Count > 0) ValidateQuestions(dto.Questions);
         var sql = @"DECLARE @baseUpdated INT=0;
 UPDATE dbo.PortalQuizzes
 SET Title=@title,CreatedBy=@createdBy,TargetAudience=@audience,DurationMinutes=@duration,QuestionsJson=@questions,MaximumScore=@maximumScore
