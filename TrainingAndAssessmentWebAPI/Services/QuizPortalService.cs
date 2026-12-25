@@ -709,16 +709,16 @@ SELECT CAST(SCOPE_IDENTITY() AS BIGINT);";
         var attempts = new List<PortalQuizReportRowDto>();
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
-        const string sql = @"SELECT Name,Usn,Semester,Section,Score,StartedAt,SubmittedAt FROM dbo.PortalQuizAttempts WHERE QuizId=@id ORDER BY SubmittedAt DESC,Name";
+        const string sql = @"SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt FROM dbo.PortalQuizAttempts WHERE QuizId=@id ORDER BY SubmittedAt DESC,Name";
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            var score = reader.IsDBNull(4) ? 0 : reader.GetInt32(4);
-            attempts.Add(new PortalQuizReportRowDto(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), score,
-                quiz.MaximumScore, DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc), reader.IsDBNull(6) ? null : DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc),
-                reader.IsDBNull(6) ? "In Progress" : "Submitted"));
+            var score = reader.IsDBNull(5) ? 0 : reader.GetInt32(5);
+            attempts.Add(new PortalQuizReportRowDto(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), score,
+                quiz.MaximumScore, DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc), reader.IsDBNull(7) ? null : DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc),
+                reader.IsDBNull(7) ? "In Progress" : "Submitted"));
         }
         return new PortalQuizReportDto(quiz, attempts);
     }

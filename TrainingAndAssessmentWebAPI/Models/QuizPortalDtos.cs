@@ -66,7 +66,7 @@ public sealed record PortalQuizAttemptDto(long AttemptId, int QuizId, string Tit
 public sealed record PortalQuizStartedAttemptDto(DateTime StartedAt);
 public sealed record SubmitPortalQuizDto(List<List<int>> Answers);
 public sealed record PortalQuizSubmissionConfirmationDto(string Message);
-public sealed record PortalQuizReportRowDto(string Name, string Usn, string Semester, string Section, int Score, int MaximumScore, DateTime StartedAt, DateTime? SubmittedAt, string Status);
+public sealed record PortalQuizReportRowDto(string Name, string Usn, string Department, string Semester, string Section, int Score, int MaximumScore, DateTime StartedAt, DateTime? SubmittedAt, string Status);
 public sealed record PortalQuizReportDto(PortalQuizListItemDto Quiz, List<PortalQuizReportRowDto> Attempts);
 public sealed record QuizResultsPublicationDto(bool Published);
 public sealed record StudentQuizResultRequestDto(string QuizKey, string Name, string Usn);
