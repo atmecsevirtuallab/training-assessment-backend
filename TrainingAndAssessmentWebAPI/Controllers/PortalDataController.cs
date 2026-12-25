@@ -1,5 +1,6 @@
 using Microsoft.AspNetCore.Mvc;
 using Microsoft.AspNetCore.SignalR;
+using Microsoft.Data.SqlClient;
 using TrainingAndAssessmentWebAPI.Models;
 using TrainingAndAssessmentWebAPI.Services;
 
@@ -172,10 +173,16 @@ public sealed class PortalDataController : ControllerBase
 
     [HttpGet("quizzes/{quizId:int}/live-participants")]
     public async Task<IActionResult> GetPortalQuizLiveParticipants(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
-        [FromServices] QuizPortalService quizzes)
+        [FromServices] QuizPortalService quizzes, [FromServices] ILogger<PortalDataController> logger)
     {
         try { return Ok(await quizzes.GetLiveParticipantsAsync(quizId, accountId, loginHistoryId)); }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Failed to load live quiz participants for quiz {QuizId}.", quizId);
+            var detail = ex is SqlException sqlException ? $" Database error {sqlException.Number}." : string.Empty;
+            return StatusCode(StatusCodes.Status500InternalServerError, new { message = $"The live participant request failed on the backend.{detail} Check the Monster API logs." });
+        }
     }
 
     [HttpPost("quizzes/{quizId:int}/participants/{attemptId:long}/blacklist")]

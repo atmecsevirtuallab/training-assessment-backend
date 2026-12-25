@@ -8,6 +8,8 @@ namespace TrainingAndAssessmentWebAPI.Services;
 
 public sealed class QuizPortalService(IConfiguration configuration, QuizCoordinatorSessionStore coordinatorSessions)
 {
+    private static readonly SemaphoreSlim LiveSchemaGate = new(1, 1);
+    private static int _liveSchemaEnsured;
     private readonly string _connectionString = configuration.GetConnectionString("TrainingAssessmentPortal")
         ?? throw new InvalidOperationException("ConnectionStrings:TrainingAssessmentPortal is not configured.");
 
@@ -516,6 +518,7 @@ WHERE AttemptId=@attemptId AND SubmittedAt IS NULL AND IsBlacklisted=0";
     public async Task<List<PortalQuizLiveParticipantDto>> GetLiveParticipantsAsync(int quizId, string accountId, long loginHistoryId)
     {
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
+        await EnsureLiveAttemptSchemaAsync();
         const string sql = @";WITH RankedAttempts AS
 (
     SELECT a.AttemptId,a.UserId,a.HasStarted,a.Name,a.Usn,a.Department,a.Semester,a.Section,a.SubmittedAt,a.IsBlacklisted,a.AnswersJson,
@@ -546,6 +549,38 @@ FROM RankedAttempts WHERE AttemptRank=1 ORDER BY Name";
                 disqualified ? "Disqualified" : submitted ? "Completed" : hasStarted ? "In Progress" : "Joined", answers.Count(answer => answer.Count > 0), questions.Count, canReattempt));
         }
         return result;
+    }
+
+    private async Task EnsureLiveAttemptSchemaAsync()
+    {
+        if (Volatile.Read(ref _liveSchemaEnsured) == 1) return;
+        await LiveSchemaGate.WaitAsync();
+        try
+        {
+            if (_liveSchemaEnsured == 1) return;
+            const string sql = @"
+IF OBJECT_ID(N'dbo.PortalQuizAttempts', N'U') IS NULL
+    THROW 50001, 'The quiz attempts table is missing.', 1;
+IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'UserId') IS NULL
+    ALTER TABLE dbo.PortalQuizAttempts ADD UserId NVARCHAR(20) NULL;
+IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'HasStarted') IS NULL
+    ALTER TABLE dbo.PortalQuizAttempts ADD HasStarted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_HasStarted DEFAULT 1 WITH VALUES;
+;WITH MissingUserIds AS
+(
+    SELECT AttemptId,QuizId,ROW_NUMBER() OVER(PARTITION BY QuizId ORDER BY StartedAt,AttemptId) AS SequenceNumber
+    FROM dbo.PortalQuizAttempts WHERE UserId IS NULL
+)
+UPDATE attempt
+SET UserId=CONCAT(N'UId',CONVERT(NVARCHAR(15),COALESCE((SELECT MAX(TRY_CONVERT(BIGINT,SUBSTRING(existing.UserId,4,16)))
+    FROM dbo.PortalQuizAttempts existing WHERE existing.QuizId=missing.QuizId AND existing.UserId IS NOT NULL),0)+missing.SequenceNumber))
+FROM dbo.PortalQuizAttempts attempt INNER JOIN MissingUserIds missing ON missing.AttemptId=attempt.AttemptId;";
+            await using var connection = new SqlConnection(_connectionString);
+            await connection.OpenAsync();
+            await using var command = new SqlCommand(sql, connection);
+            await command.ExecuteNonQueryAsync();
+            Volatile.Write(ref _liveSchemaEnsured, 1);
+        }
+        finally { LiveSchemaGate.Release(); }
     }
 
     public async Task<long> AllowReattemptAsync(int quizId, long attemptId, string accountId, long loginHistoryId)
