@@ -558,14 +558,14 @@ FROM RankedAttempts WHERE AttemptRank=1 ORDER BY Name";
         try
         {
             if (_liveSchemaEnsured == 1) return;
-            const string sql = @"
+            const string ensureColumnsSql = @"
 IF OBJECT_ID(N'dbo.PortalQuizAttempts', N'U') IS NULL
     THROW 50001, 'The quiz attempts table is missing.', 1;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'UserId') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD UserId NVARCHAR(20) NULL;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'HasStarted') IS NULL
-    ALTER TABLE dbo.PortalQuizAttempts ADD HasStarted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_HasStarted DEFAULT 1 WITH VALUES;
-;WITH MissingUserIds AS
+    ALTER TABLE dbo.PortalQuizAttempts ADD HasStarted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_HasStarted DEFAULT 1 WITH VALUES;";
+            const string backfillSql = @";WITH MissingUserIds AS
 (
     SELECT AttemptId,QuizId,ROW_NUMBER() OVER(PARTITION BY QuizId ORDER BY StartedAt,AttemptId) AS SequenceNumber
     FROM dbo.PortalQuizAttempts WHERE UserId IS NULL
@@ -576,8 +576,13 @@ SET UserId=CONCAT(N'UId',CONVERT(NVARCHAR(15),COALESCE((SELECT MAX(TRY_CONVERT(B
 FROM dbo.PortalQuizAttempts attempt INNER JOIN MissingUserIds missing ON missing.AttemptId=attempt.AttemptId;";
             await using var connection = new SqlConnection(_connectionString);
             await connection.OpenAsync();
-            await using var command = new SqlCommand(sql, connection);
-            await command.ExecuteNonQueryAsync();
+            await using (var ensureColumns = new SqlCommand(ensureColumnsSql, connection))
+                await ensureColumns.ExecuteNonQueryAsync();
+            await using (var backfill = new SqlCommand(backfillSql, connection))
+                await backfill.ExecuteNonQueryAsync();
+            await using (var ensureIndex = new SqlCommand(@"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'UX_PortalQuizAttempts_QuizUserId')
+    CREATE UNIQUE INDEX UX_PortalQuizAttempts_QuizUserId ON dbo.PortalQuizAttempts(QuizId,UserId);", connection))
+                await ensureIndex.ExecuteNonQueryAsync();
             Volatile.Write(ref _liveSchemaEnsured, 1);
         }
         finally { LiveSchemaGate.Release(); }
