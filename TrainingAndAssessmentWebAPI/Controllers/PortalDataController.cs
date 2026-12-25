@@ -185,12 +185,27 @@ public sealed class PortalDataController : ControllerBase
         }
     }
 
+    [HttpPost("quizzes/{quizId:int}/end")]
+    public async Task<IActionResult> EndPortalQuiz(int quizId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
+        [FromServices] QuizPortalService quizzes)
+    {
+        try
+        {
+            await quizzes.EndQuizAsync(quizId, accountId, loginHistoryId);
+            return Ok(new { ended = true, message = "The quiz has been ended. Results remain unpublished until you publish them." });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+        catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
+    }
+
     [HttpPost("quizzes/{quizId:int}/participants/{attemptId:long}/blacklist")]
     public async Task<IActionResult> BlacklistPortalQuizAttempt(int quizId, long attemptId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
         [FromServices] QuizPortalService quizzes)
     {
         try { await quizzes.BlacklistAttemptAsync(quizId, attemptId, accountId, loginHistoryId); return Ok(new { status = "Blacklisted" }); }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
@@ -222,6 +237,7 @@ public sealed class PortalDataController : ControllerBase
             return Ok(new { published = dto.Published });
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
