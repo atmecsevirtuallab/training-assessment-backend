@@ -753,7 +753,7 @@ FROM dbo.PortalQuizzes q WHERE q.QuizKey=@key AND q.IsArchived=0 AND q.IsSchedul
     FROM dbo.PortalQuizAttempts
     WHERE QuizId=(SELECT QuizId FROM dbo.PortalQuizzes WHERE QuizKey=@key AND IsArchived=0 AND IsScheduleArchived=0) AND SubmittedAt IS NOT NULL AND IsBlacklisted=0
 )
-SELECT COUNT(1),COALESCE(MAX(Score),0) FROM LatestResults WHERE AttemptRank=1;
+SELECT COUNT(1),COALESCE(MAX(Score),0),COALESCE(MIN(Score),0),COALESCE(AVG(CAST(Score AS DECIMAL(10,2))),0) FROM LatestResults WHERE AttemptRank=1;
 SELECT TOP (1) Score FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FROM dbo.PortalQuizzes WHERE QuizKey=@key AND IsArchived=0 AND IsScheduleArchived=0) AND Usn=@usn AND LOWER(LTRIM(RTRIM(Name)))=LOWER(LTRIM(RTRIM(@name))) AND SubmittedAt IS NOT NULL AND IsBlacklisted=0 ORDER BY StartedAt DESC,AttemptId DESC;";
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@key", SqlDbType.NVarChar, 12) { Value = quizKey.Trim().ToUpperInvariant() });
@@ -771,6 +771,8 @@ SELECT TOP (1) Score FROM dbo.PortalQuizAttempts WHERE QuizId=(SELECT QuizId FRO
         if (!await reader.NextResultAsync() || !await reader.ReadAsync()) throw new InvalidOperationException("Could not load quiz results.");
         var total = reader.GetInt32(0);
         var highest = reader.GetInt32(1);
+        var lowest = reader.GetInt32(2);
+        var average = Convert.ToDecimal(reader.GetValue(3));
         if (!await reader.NextResultAsync() || !await reader.ReadAsync()) throw new KeyNotFoundException("No submitted result matched the provided name and USN.");
         var score = reader.GetInt32(0);
         await reader.CloseAsync();
@@ -784,7 +786,7 @@ SELECT COUNT(DISTINCT Usn)+1 FROM LatestResults WHERE AttemptRank=1 AND Score>@s
         rankCommand.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
         rankCommand.Parameters.Add(new SqlParameter("@score", SqlDbType.Int) { Value = score });
         var rank = Convert.ToInt32(await rankCommand.ExecuteScalarAsync());
-        return new StudentPortalQuizResultDto(title, starts, ends, total, highest, maxScore, score, rank);
+        return new StudentPortalQuizResultDto(title, starts, ends, total, highest, lowest, average, maxScore, score, rank);
     }
 
     private async Task<string> GenerateKeyAsync()

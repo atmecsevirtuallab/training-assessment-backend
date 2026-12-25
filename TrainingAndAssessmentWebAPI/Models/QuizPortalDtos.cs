@@ -70,6 +70,6 @@ public sealed record PortalQuizReportRowDto(string Name, string Usn, string Depa
 public sealed record PortalQuizReportDto(PortalQuizListItemDto Quiz, List<PortalQuizReportRowDto> Attempts);
 public sealed record QuizResultsPublicationDto(bool Published);
 public sealed record StudentQuizResultRequestDto(string QuizKey, string Name, string Usn);
-public sealed record StudentPortalQuizResultDto(string Title, DateTime ScheduledStartAt, DateTime ScheduledEndAt, int TotalParticipants, int HighestScore, int MaximumScore, int YourScore, int YourPosition);
+public sealed record StudentPortalQuizResultDto(string Title, DateTime ScheduledStartAt, DateTime ScheduledEndAt, int TotalParticipants, int HighestScore, int LowestScore, decimal AverageScore, int MaximumScore, int YourScore, int YourPosition);
 public sealed record PortalQuizAttemptProgressDto(List<List<int>> Answers);
 public sealed record PortalQuizLiveParticipantDto(long AttemptId, string UserId, string Name, string Usn, string Department, string Semester, string Section, string Status, int QuestionsAnswered, int MaximumQuestions, bool CanReattempt);
