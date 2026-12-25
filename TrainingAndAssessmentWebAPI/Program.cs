@@ -136,6 +136,8 @@ BEGIN
         Score INT NULL,
         AnswersJson NVARCHAR(MAX) NULL,
         IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0,
+        UserId NVARCHAR(20) NULL,
+        HasStarted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_HasStarted DEFAULT 1,
         CONSTRAINT FK_PortalQuizAttempts_Quiz FOREIGN KEY (QuizId) REFERENCES dbo.PortalQuizzes (QuizId),
         CONSTRAINT UQ_PortalQuizAttempts_QuizUsn UNIQUE (QuizId, Usn)
     );
@@ -144,10 +146,25 @@ IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'Department') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD Department NVARCHAR(200) NOT NULL CONSTRAINT DF_PortalQuizAttempts_Department DEFAULT '' WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'IsBlacklisted') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0 WITH VALUES;
+IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'UserId') IS NULL
+    ALTER TABLE dbo.PortalQuizAttempts ADD UserId NVARCHAR(20) NULL;
+IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'HasStarted') IS NULL
+    ALTER TABLE dbo.PortalQuizAttempts ADD HasStarted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_HasStarted DEFAULT 1 WITH VALUES;
+;WITH MissingUserIds AS
+(
+    SELECT AttemptId,QuizId,ROW_NUMBER() OVER(PARTITION BY QuizId ORDER BY StartedAt,AttemptId) AS SequenceNumber
+    FROM dbo.PortalQuizAttempts WHERE UserId IS NULL
+)
+UPDATE attempt
+SET UserId=CONCAT(N'UId',CONVERT(NVARCHAR(15),COALESCE((SELECT MAX(TRY_CONVERT(BIGINT,SUBSTRING(existing.UserId,4,16)))
+    FROM dbo.PortalQuizAttempts existing WHERE existing.QuizId=missing.QuizId AND existing.UserId IS NOT NULL),0)+missing.SequenceNumber))
+FROM dbo.PortalQuizAttempts attempt INNER JOIN MissingUserIds missing ON missing.AttemptId=attempt.AttemptId;
 IF EXISTS (SELECT 1 FROM sys.key_constraints WHERE parent_object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'UQ_PortalQuizAttempts_QuizUsn')
     ALTER TABLE dbo.PortalQuizAttempts DROP CONSTRAINT UQ_PortalQuizAttempts_QuizUsn;
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'IX_PortalQuizAttempts_QuizUsnStartedAt')
-    CREATE INDEX IX_PortalQuizAttempts_QuizUsnStartedAt ON dbo.PortalQuizAttempts(QuizId,Usn,StartedAt DESC,AttemptId DESC);", quizSchemaConnection);
+    CREATE INDEX IX_PortalQuizAttempts_QuizUsnStartedAt ON dbo.PortalQuizAttempts(QuizId,Usn,StartedAt DESC,AttemptId DESC);
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'UX_PortalQuizAttempts_QuizUserId')
+    CREATE UNIQUE INDEX UX_PortalQuizAttempts_QuizUserId ON dbo.PortalQuizAttempts(QuizId,UserId);", quizSchemaConnection);
                 quizSchemaCommand.ExecuteNonQuery();
 
                 var seedPath = Path.Combine(AppContext.BaseDirectory, "Data", "FirstQuizSeed.json");

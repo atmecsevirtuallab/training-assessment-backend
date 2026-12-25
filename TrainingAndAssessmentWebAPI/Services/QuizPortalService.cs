@@ -324,7 +324,7 @@ SELECT @baseUpdated;";
             throw new ArgumentException("Enter your name, USN, department, semester, section, and quiz key.");
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
-        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
             const string lookup = "SELECT QuizId,Title,QuestionsJson,ScheduledStartAt,ScheduledEndAt,DurationMinutes FROM dbo.PortalQuizzes WHERE QuizKey=@key AND IsArchived=0 AND IsScheduleArchived=0";
@@ -340,9 +340,9 @@ SELECT @baseUpdated;";
             }
             var now = DateTime.UtcNow;
             if (now < starts || now > ends) throw new InvalidOperationException(now < starts ? "This quiz has not opened yet." : "This quiz is closed.");
-            long attemptId;
+            long attemptId; string userId; bool hasStarted;
             List<List<int>> savedAnswers = [];
-            const string existingSql = "SELECT TOP (1) AttemptId,SubmittedAt,IsBlacklisted,StartedAt,AnswersJson FROM dbo.PortalQuizAttempts WHERE QuizId=@quizId AND Usn=@usn ORDER BY StartedAt DESC,AttemptId DESC";
+            const string existingSql = "SELECT TOP (1) AttemptId,SubmittedAt,IsBlacklisted,StartedAt,AnswersJson,UserId,HasStarted FROM dbo.PortalQuizAttempts WHERE QuizId=@quizId AND Usn=@usn ORDER BY StartedAt DESC,AttemptId DESC";
             await using (var command = new SqlCommand(existingSql, connection, transaction))
             {
                 command.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
@@ -355,12 +355,19 @@ SELECT @baseUpdated;";
                     attemptId = reader.GetInt64(0);
                     startedAt = DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc);
                     if (!reader.IsDBNull(4)) savedAnswers = JsonSerializer.Deserialize<List<List<int>>>(reader.GetString(4), JsonOptions) ?? [];
+                    userId = reader.GetString(5);
+                    hasStarted = reader.GetBoolean(6);
                 }
-                else { attemptId = 0; startedAt = default; }
+                else { attemptId = 0; userId = string.Empty; hasStarted = false; startedAt = default; }
             }
             if (attemptId == 0)
             {
-                const string insert = @"INSERT INTO dbo.PortalQuizAttempts(QuizId,Name,Usn,Semester,Section,Department) VALUES(@quizId,@name,@usn,@semester,@section,@department); SELECT CAST(SCOPE_IDENTITY() AS BIGINT);";
+                await using (var userIdCommand = new SqlCommand("SELECT CONCAT(N'UId',COUNT_BIG(1)+1) FROM dbo.PortalQuizAttempts WITH (UPDLOCK,HOLDLOCK) WHERE QuizId=@quizId", connection, transaction))
+                {
+                    userIdCommand.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
+                    userId = Convert.ToString(await userIdCommand.ExecuteScalarAsync()) ?? throw new InvalidOperationException("Could not assign a live quiz user ID.");
+                }
+                const string insert = @"INSERT INTO dbo.PortalQuizAttempts(QuizId,Name,Usn,Semester,Section,Department,UserId,HasStarted) VALUES(@quizId,@name,@usn,@semester,@section,@department,@userId,0); SELECT CAST(SCOPE_IDENTITY() AS BIGINT);";
                 await using var command = new SqlCommand(insert, connection, transaction);
                 command.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
                 command.Parameters.Add(new SqlParameter("@name", SqlDbType.NVarChar, 150) { Value = dto.Name.Trim() });
@@ -368,23 +375,72 @@ SELECT @baseUpdated;";
                 command.Parameters.Add(new SqlParameter("@semester", SqlDbType.NVarChar, 30) { Value = dto.Semester.Trim() });
                 command.Parameters.Add(new SqlParameter("@section", SqlDbType.NVarChar, 30) { Value = dto.Section.Trim().ToUpperInvariant() });
                 command.Parameters.Add(new SqlParameter("@department", SqlDbType.NVarChar, 200) { Value = dto.Department.Trim() });
+                command.Parameters.Add(new SqlParameter("@userId", SqlDbType.NVarChar, 20) { Value = userId });
                 attemptId = Convert.ToInt64(await command.ExecuteScalarAsync());
                 await using var startedAtCommand = new SqlCommand("SELECT StartedAt FROM dbo.PortalQuizAttempts WHERE AttemptId=@attemptId", connection, transaction);
                 startedAtCommand.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
                 startedAt = DateTime.SpecifyKind(Convert.ToDateTime(await startedAtCommand.ExecuteScalarAsync()), DateTimeKind.Utc);
             }
-            if (DateTime.UtcNow > new[] { startedAt.AddMinutes(durationMinutes), ends }.Min())
+            if (hasStarted && DateTime.UtcNow > new[] { startedAt.AddMinutes(durationMinutes), ends }.Min())
                 throw new InvalidOperationException("The whole-quiz time limit for this attempt has ended.");
             await transaction.CommitAsync();
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(questionsJson, JsonOptions) ?? [];
             return new PortalQuizAttemptDto(attemptId, quizId, title, dto.QuizKey.Trim().ToUpperInvariant(), ends, startedAt, durationMinutes,
                 questions.Select(question => new PortalQuizQuestionViewDto(question.QuestionLabel, question.QuestionText, question.Options,
-                    question.AnswerTimeSeconds, question.Marks, question.QuestionType, question.Images ?? [])).ToList(), savedAnswers);
+                    question.AnswerTimeSeconds, question.Marks, question.QuestionType, question.Images ?? [])).ToList(), savedAnswers, userId, hasStarted);
         }
         catch (SqlException ex) when (ex.Number is 2601 or 2627)
         {
             await transaction.RollbackAsync();
             throw new InvalidOperationException("This USN has already attempted this quiz.");
+        }
+        catch
+        {
+            await transaction.RollbackAsync();
+            throw;
+        }
+    }
+
+    public async Task<PortalQuizStartedAttemptDto> StartAttemptAsync(long attemptId)
+    {
+        await using var connection = new SqlConnection(_connectionString);
+        await connection.OpenAsync();
+        await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable);
+        try
+        {
+            const string lookup = @"SELECT a.HasStarted,a.StartedAt,a.SubmittedAt,a.IsBlacklisted,q.ScheduledStartAt,q.ScheduledEndAt,q.DurationMinutes
+FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId
+WHERE a.AttemptId=@attemptId AND q.IsArchived=0 AND q.IsScheduleArchived=0";
+            bool hasStarted; DateTime startedAt; DateTime? submittedAt; bool disqualified; DateTime scheduledStartAt; DateTime scheduledEndAt; int durationMinutes;
+            await using (var command = new SqlCommand(lookup, connection, transaction))
+            {
+                command.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
+                await using var reader = await command.ExecuteReaderAsync();
+                if (!await reader.ReadAsync()) throw new KeyNotFoundException("Quiz attempt not found.");
+                hasStarted = reader.GetBoolean(0);
+                startedAt = DateTime.SpecifyKind(reader.GetDateTime(1), DateTimeKind.Utc);
+                submittedAt = reader.IsDBNull(2) ? null : reader.GetDateTime(2);
+                disqualified = reader.GetBoolean(3);
+                scheduledStartAt = DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc);
+                scheduledEndAt = DateTime.SpecifyKind(reader.GetDateTime(5), DateTimeKind.Utc);
+                durationMinutes = reader.GetInt32(6);
+            }
+            if (disqualified) throw new InvalidOperationException("This attempt has been blocked by the faculty.");
+            if (submittedAt.HasValue) throw new InvalidOperationException("This quiz attempt has already been submitted.");
+            var now = DateTime.UtcNow;
+            if (now < scheduledStartAt || now > scheduledEndAt) throw new InvalidOperationException("The quiz is outside its scheduled time window.");
+            if (!hasStarted)
+            {
+                startedAt = now;
+                await using var start = new SqlCommand("UPDATE dbo.PortalQuizAttempts SET HasStarted=1,StartedAt=@startedAt WHERE AttemptId=@attemptId AND HasStarted=0 AND SubmittedAt IS NULL AND IsBlacklisted=0", connection, transaction);
+                start.Parameters.Add(new SqlParameter("@startedAt", SqlDbType.DateTime2) { Value = startedAt });
+                start.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
+                if (await start.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException("Could not start this quiz attempt.");
+            }
+            if (now > new[] { startedAt.AddMinutes(durationMinutes), scheduledEndAt }.Min())
+                throw new InvalidOperationException("The whole-quiz time limit for this attempt has ended.");
+            await transaction.CommitAsync();
+            return new PortalQuizStartedAttemptDto(startedAt);
         }
         catch
         {
@@ -462,13 +518,13 @@ WHERE AttemptId=@attemptId AND SubmittedAt IS NULL AND IsBlacklisted=0";
         _ = await RequireFacultyAsync(accountId, loginHistoryId);
         const string sql = @";WITH RankedAttempts AS
 (
-    SELECT a.AttemptId,a.Name,a.Usn,a.Department,a.Semester,a.Section,a.SubmittedAt,a.IsBlacklisted,a.AnswersJson,
+    SELECT a.AttemptId,a.UserId,a.HasStarted,a.Name,a.Usn,a.Department,a.Semester,a.Section,a.SubmittedAt,a.IsBlacklisted,a.AnswersJson,
            q.QuestionsJson,q.ScheduledStartAt,q.ScheduledEndAt,
            ROW_NUMBER() OVER(PARTITION BY a.Usn ORDER BY a.StartedAt DESC,a.AttemptId DESC) AS AttemptRank
     FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId
     WHERE a.QuizId=@quizId AND q.IsArchived=0 AND q.IsScheduleArchived=0
 )
-SELECT AttemptId,Name,Usn,Department,Semester,Section,SubmittedAt,IsBlacklisted,AnswersJson,QuestionsJson,ScheduledStartAt,ScheduledEndAt
+SELECT AttemptId,UserId,HasStarted,Name,Usn,Department,Semester,Section,SubmittedAt,IsBlacklisted,AnswersJson,QuestionsJson,ScheduledStartAt,ScheduledEndAt
 FROM RankedAttempts WHERE AttemptRank=1 ORDER BY Name";
         var result = new List<PortalQuizLiveParticipantDto>();
         await using var connection = new SqlConnection(_connectionString);
@@ -478,15 +534,16 @@ FROM RankedAttempts WHERE AttemptRank=1 ORDER BY Name";
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            var submitted = !reader.IsDBNull(6);
-            var disqualified = reader.GetBoolean(7);
-            var answers = reader.IsDBNull(8) ? [] : JsonSerializer.Deserialize<List<List<int>>>(reader.GetString(8), JsonOptions) ?? [];
-            var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(9), JsonOptions) ?? [];
-            var starts = DateTime.SpecifyKind(reader.GetDateTime(10), DateTimeKind.Utc);
-            var ends = DateTime.SpecifyKind(reader.GetDateTime(11), DateTimeKind.Utc);
+            var hasStarted = reader.GetBoolean(2);
+            var submitted = !reader.IsDBNull(8);
+            var disqualified = reader.GetBoolean(9);
+            var answers = reader.IsDBNull(10) ? [] : JsonSerializer.Deserialize<List<List<int>>>(reader.GetString(10), JsonOptions) ?? [];
+            var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(11), JsonOptions) ?? [];
+            var starts = DateTime.SpecifyKind(reader.GetDateTime(12), DateTimeKind.Utc);
+            var ends = DateTime.SpecifyKind(reader.GetDateTime(13), DateTimeKind.Utc);
             var canReattempt = (submitted || disqualified) && DateTime.UtcNow >= starts && DateTime.UtcNow <= ends;
-            result.Add(new PortalQuizLiveParticipantDto(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetString(5),
-                disqualified ? "Disqualified" : submitted ? "Completed" : "In Progress", answers.Count(answer => answer.Count > 0), questions.Count, canReattempt));
+            result.Add(new PortalQuizLiveParticipantDto(reader.GetInt64(0), reader.GetString(1), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7),
+                disqualified ? "Disqualified" : submitted ? "Completed" : hasStarted ? "In Progress" : "Joined", answers.Count(answer => answer.Count > 0), questions.Count, canReattempt));
         }
         return result;
     }
@@ -522,11 +579,15 @@ WHERE a.QuizId=@quizId AND a.AttemptId=@attemptId AND q.IsArchived=0 AND q.IsSch
             if (!completed && !disqualified) throw new InvalidOperationException("Only completed or disqualified students can be allowed to reattempt.");
             if (latestAttemptId != attemptId || activeAttemptCount > 0) throw new InvalidOperationException("This student already has a newer or active attempt.");
 
-            const string insert = @"INSERT INTO dbo.PortalQuizAttempts(QuizId,Name,Usn,Semester,Section,Department,StartedAt,AnswersJson,IsBlacklisted)
-SELECT QuizId,Name,Usn,Semester,Section,Department,SYSUTCDATETIME(),AnswersJson,0 FROM dbo.PortalQuizAttempts WHERE AttemptId=@attemptId;
+            await using var userIdCommand = new SqlCommand("SELECT CONCAT(N'UId',COUNT_BIG(1)+1) FROM dbo.PortalQuizAttempts WITH (UPDLOCK,HOLDLOCK) WHERE QuizId=@quizId", connection, transaction);
+            userIdCommand.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
+            var userId = Convert.ToString(await userIdCommand.ExecuteScalarAsync()) ?? throw new InvalidOperationException("Could not assign a live quiz user ID.");
+            const string insert = @"INSERT INTO dbo.PortalQuizAttempts(QuizId,Name,Usn,Semester,Section,Department,StartedAt,AnswersJson,IsBlacklisted,UserId,HasStarted)
+SELECT QuizId,Name,Usn,Semester,Section,Department,SYSUTCDATETIME(),AnswersJson,0,@userId,0 FROM dbo.PortalQuizAttempts WHERE AttemptId=@attemptId;
 SELECT CAST(SCOPE_IDENTITY() AS BIGINT);";
             await using var insertCommand = new SqlCommand(insert, connection, transaction);
             insertCommand.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attemptId });
+            insertCommand.Parameters.Add(new SqlParameter("@userId", SqlDbType.NVarChar, 20) { Value = userId });
             var reattemptId = Convert.ToInt64(await insertCommand.ExecuteScalarAsync());
             await transaction.CommitAsync();
             return reattemptId;

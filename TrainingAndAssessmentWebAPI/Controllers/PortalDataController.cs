@@ -236,6 +236,14 @@ public sealed class PortalDataController : ControllerBase
         catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
     }
 
+    [HttpPost("quizzes/attempts/{attemptId:long}/start")]
+    public async Task<IActionResult> StartPortalQuizAttempt(long attemptId, [FromServices] QuizPortalService quizzes)
+    {
+        try { return Ok(await quizzes.StartAttemptAsync(attemptId)); }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+        catch (InvalidOperationException ex) { return Conflict(new { message = ex.Message }); }
+    }
+
     [HttpPost("quizzes/attempts/{attemptId:long}/submit")]
     public async Task<IActionResult> SubmitPortalQuiz(long attemptId, [FromBody] SubmitPortalQuizDto dto, [FromServices] QuizPortalService quizzes)
     {
