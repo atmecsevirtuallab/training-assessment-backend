@@ -553,6 +553,10 @@ WHERE a.AttemptId=@attemptId AND q.IsArchived=0 AND q.IsScheduleArchived=0";
             if (DateTime.UtcNow > new[] { startedAt.AddMinutes(durationMinutes), scheduledEndAt }.Min().AddSeconds(10) && !dto.WasTimerSubmission)
                 throw new InvalidOperationException("The whole-quiz time limit has ended.");
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(json, JsonOptions) ?? [];
+            if (!dto.WasViolationSubmission && !dto.WasTimerSubmission &&
+                (dto.Answers is null || dto.Answers.Count < questions.Count ||
+                 Enumerable.Range(0, questions.Count).Any(index => dto.Answers[index] is not { Count: > 0 })))
+                throw new InvalidOperationException("Answer every question before submitting the quiz.");
             var score = CalculateScore(questions, dto.Answers);
             var submittedAt = DateTime.UtcNow;
             var attemptDeadline = new[] { startedAt.AddMinutes(durationMinutes), scheduledEndAt }.Min();
