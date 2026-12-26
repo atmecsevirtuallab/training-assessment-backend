@@ -643,9 +643,11 @@ FROM RankedAttempts WHERE AttemptRank=1 ORDER BY Name";
             var starts = DateTime.SpecifyKind(reader.GetDateTime(12), DateTimeKind.Utc);
             var ends = DateTime.SpecifyKind(reader.GetDateTime(13), DateTimeKind.Utc);
             var violated = reader.GetBoolean(14);
-            var canReattempt = (submitted || disqualified || violated) && DateTime.UtcNow >= starts && DateTime.UtcNow <= ends;
+            var answeredCount = answers.Count(answer => answer.Count > 0);
+            var completedAllQuestions = submitted && questions.Count > 0 && answeredCount >= questions.Count;
+            var canReattempt = (disqualified || violated || submitted && !completedAllQuestions) && DateTime.UtcNow >= starts && DateTime.UtcNow <= ends;
             result.Add(new PortalQuizLiveParticipantDto(reader.GetInt64(0), reader.GetString(1), reader.GetString(3), reader.GetString(4), reader.GetString(5), reader.GetString(6), reader.GetString(7),
-                disqualified ? "Disqualified" : violated ? "Violated" : submitted ? "Completed" : hasStarted ? "In Progress" : "Joined", answers.Count(answer => answer.Count > 0), questions.Count, canReattempt));
+                disqualified ? "Disqualified" : violated ? "Violated" : submitted ? "Completed" : hasStarted ? "In Progress" : "Joined", answeredCount, questions.Count, canReattempt));
         }
         return result;
     }
@@ -698,10 +700,10 @@ FROM dbo.PortalQuizAttempts attempt INNER JOIN MissingUserIds missing ON missing
         await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync(IsolationLevel.Serializable);
         try
         {
-            const string lookup = @"SELECT a.SubmittedAt,a.IsBlacklisted,a.WasViolated,q.ScheduledStartAt,q.ScheduledEndAt,q.Status
+            const string lookup = @"SELECT a.SubmittedAt,a.IsBlacklisted,a.WasViolated,q.ScheduledStartAt,q.ScheduledEndAt,q.Status,a.AnswersJson,q.QuestionsJson
 FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId
 WHERE a.QuizId=@quizId AND a.AttemptId=@attemptId AND q.IsArchived=0 AND q.IsScheduleArchived=0";
-            DateTime starts; DateTime ends; string quizStatus; bool completed; bool disqualified; bool violated;
+            DateTime starts; DateTime ends; string quizStatus; bool completed; bool disqualified; bool violated; List<List<int>> answers; List<QuizQuestionDto> questions;
             await using (var command = new SqlCommand(lookup, connection, transaction))
             {
                 command.Parameters.Add(new SqlParameter("@quizId", SqlDbType.Int) { Value = quizId });
@@ -711,11 +713,15 @@ WHERE a.QuizId=@quizId AND a.AttemptId=@attemptId AND q.IsArchived=0 AND q.IsSch
                 completed = !reader.IsDBNull(0); disqualified = reader.GetBoolean(1); violated = reader.GetBoolean(2);
                 starts = DateTime.SpecifyKind(reader.GetDateTime(3), DateTimeKind.Utc); ends = DateTime.SpecifyKind(reader.GetDateTime(4), DateTimeKind.Utc);
                 quizStatus = reader.GetString(5);
+                answers = reader.IsDBNull(6) ? [] : JsonSerializer.Deserialize<List<List<int>>>(reader.GetString(6), JsonOptions) ?? [];
+                questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(7), JsonOptions) ?? [];
             }
             var now = DateTime.UtcNow;
             if (quizStatus.Equals("Ended", StringComparison.OrdinalIgnoreCase)) throw new InvalidOperationException("This quiz has ended. Reattempts are no longer available.");
             if (now < starts || now > ends) throw new InvalidOperationException("Reattempts are only available while the quiz is scheduled and open.");
             if (!completed && !disqualified && !violated) throw new InvalidOperationException("Only completed or violated students can be allowed to reattempt.");
+            if (completed && !disqualified && !violated && questions.Count > 0 && answers.Count(answer => answer.Count > 0) >= questions.Count)
+                throw new InvalidOperationException("This student answered every question. A reattempt is not available.");
             const string reopen = @"UPDATE dbo.PortalQuizAttempts
 SET SubmittedAt=NULL,Score=NULL,IsBlacklisted=0,WasViolated=0,HasStarted=0,StartedAt=SYSUTCDATETIME()
 WHERE QuizId=@quizId AND AttemptId=@attemptId AND (SubmittedAt IS NOT NULL OR IsBlacklisted=1 OR WasViolated=1)";
