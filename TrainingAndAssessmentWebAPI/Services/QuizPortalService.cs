@@ -804,12 +804,12 @@ WHERE QuizId=@quizId AND AttemptId=@attemptId AND (SubmittedAt IS NOT NULL OR Is
         await connection.OpenAsync();
         const string sql = @";WITH RankedResults AS
 (
-    SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt,IsBlacklisted,WasViolated,HasStarted,
-           ROW_NUMBER() OVER(PARTITION BY Usn ORDER BY StartedAt DESC,AttemptId DESC) AS AttemptRank
-    FROM dbo.PortalQuizAttempts
-    WHERE QuizId=@id
+    SELECT a.Name,a.Usn,a.Department,a.Semester,a.Section,a.Score,a.StartedAt,a.SubmittedAt,a.IsBlacklisted,a.WasViolated,a.HasStarted,a.AnswersJson,q.QuestionsJson,
+           ROW_NUMBER() OVER(PARTITION BY a.Usn ORDER BY a.StartedAt DESC,a.AttemptId DESC) AS AttemptRank
+    FROM dbo.PortalQuizAttempts a INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId
+    WHERE a.QuizId=@id
 )
-SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt,IsBlacklisted,WasViolated,HasStarted
+SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt,IsBlacklisted,WasViolated,HasStarted,AnswersJson,QuestionsJson
 FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
@@ -821,9 +821,12 @@ FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
             var isBlacklisted = reader.GetBoolean(8);
             var wasViolated = reader.GetBoolean(9);
             var hasStarted = reader.GetBoolean(10);
+            var answers = reader.IsDBNull(11) ? [] : JsonSerializer.Deserialize<List<List<int>>>(reader.GetString(11), JsonOptions) ?? [];
+            var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(reader.GetString(12), JsonOptions) ?? [];
+            var questionsAnswered = answers.Take(questions.Count).Count(answer => answer.Count > 0);
             var status = isBlacklisted ? "Disqualified" : wasViolated ? "Violated" : submittedAt.HasValue ? "Completed" : hasStarted ? "In Progress" : "Joined";
             attempts.Add(new PortalQuizReportRowDto(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), score,
-                quiz.MaximumScore, DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc), submittedAt, status));
+                quiz.MaximumScore, DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc), submittedAt, status, questionsAnswered, questions.Count));
         }
         return new PortalQuizReportDto(quiz, attempts);
     }
