@@ -136,6 +136,7 @@ BEGIN
         Score INT NULL,
         AnswersJson NVARCHAR(MAX) NULL,
         IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0,
+        WasViolated BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_WasViolated DEFAULT 0,
         UserId NVARCHAR(20) NULL,
         HasStarted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_HasStarted DEFAULT 1,
         CONSTRAINT FK_PortalQuizAttempts_Quiz FOREIGN KEY (QuizId) REFERENCES dbo.PortalQuizzes (QuizId),
@@ -146,6 +147,8 @@ IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'Department') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD Department NVARCHAR(200) NOT NULL CONSTRAINT DF_PortalQuizAttempts_Department DEFAULT '' WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'IsBlacklisted') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD IsBlacklisted BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_IsBlacklisted DEFAULT 0 WITH VALUES;
+IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'WasViolated') IS NULL
+    ALTER TABLE dbo.PortalQuizAttempts ADD WasViolated BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_WasViolated DEFAULT 0 WITH VALUES;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'UserId') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD UserId NVARCHAR(20) NULL;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'HasStarted') IS NULL

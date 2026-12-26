@@ -64,7 +64,7 @@ public sealed record JoinPortalQuizDto(string QuizKey, string Name, string Usn, 
 public sealed record PortalQuizQuestionViewDto(string QuestionLabel, string QuestionText, List<string> Options, int AnswerTimeSeconds, int Marks, string QuestionType, List<string>? Images = null);
 public sealed record PortalQuizAttemptDto(long AttemptId, int QuizId, string Title, string QuizKey, DateTime ScheduledEndAt, DateTime StartedAt, int DurationMinutes, List<PortalQuizQuestionViewDto> Questions, List<List<int>> Answers, string UserId = "", bool HasStarted = true);
 public sealed record PortalQuizStartedAttemptDto(DateTime StartedAt);
-public sealed record SubmitPortalQuizDto(List<List<int>> Answers);
+public sealed record SubmitPortalQuizDto(List<List<int>> Answers, bool WasViolationSubmission = false);
 public sealed record PortalQuizSubmissionConfirmationDto(string Message);
 public sealed record PortalQuizReportRowDto(string Name, string Usn, string Department, string Semester, string Section, int Score, int MaximumScore, DateTime StartedAt, DateTime? SubmittedAt, string Status);
 public sealed record PortalQuizReportDto(PortalQuizListItemDto Quiz, List<PortalQuizReportRowDto> Attempts);
