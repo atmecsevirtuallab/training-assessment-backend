@@ -199,6 +199,21 @@ public sealed class PortalDataController : ControllerBase
         catch (UnauthorizedAccessException ex) { return Unauthorized(new { message = ex.Message }); }
     }
 
+    [HttpGet("quizzes/attempts/{attemptId:long}/status")]
+    public async Task<IActionResult> GetPortalQuizAttemptStatus(long attemptId, [FromServices] QuizPortalService quizzes)
+    {
+        try
+        {
+            var ended = await quizzes.IsAttemptEndedAsync(attemptId);
+            return Ok(new
+            {
+                ended,
+                message = ended ? "The quiz was ended by the coordinator. Your saved responses have been submitted. Wait for the results announcement." : string.Empty
+            });
+        }
+        catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
+    }
+
     [HttpPost("quizzes/{quizId:int}/participants/{attemptId:long}/blacklist")]
     public async Task<IActionResult> BlacklistPortalQuizAttempt(int quizId, long attemptId, [FromQuery] string accountId, [FromQuery] long loginHistoryId,
         [FromServices] QuizPortalService quizzes)
