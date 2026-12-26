@@ -698,8 +698,9 @@ IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'WasViolated') IS NULL
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'SubmissionReason') IS NULL
     ALTER TABLE dbo.PortalQuizAttempts ADD SubmissionReason NVARCHAR(40) NULL;
 IF COL_LENGTH(N'dbo.PortalQuizAttempts', N'ReattemptPending') IS NULL
-    ALTER TABLE dbo.PortalQuizAttempts ADD ReattemptPending BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_ReattemptPending DEFAULT 0 WITH VALUES;
-UPDATE dbo.PortalQuizAttempts SET SubmissionReason=CASE WHEN WasViolated=1 THEN N'Violations' ELSE N'Completed' END
+    ALTER TABLE dbo.PortalQuizAttempts ADD ReattemptPending BIT NOT NULL CONSTRAINT DF_PortalQuizAttempts_ReattemptPending DEFAULT 0 WITH VALUES;";
+            const string backfillSubmissionReasonSql = @"UPDATE dbo.PortalQuizAttempts
+SET SubmissionReason=CASE WHEN WasViolated=1 THEN N'Violations' ELSE N'Completed' END
 WHERE SubmissionReason IS NULL AND SubmittedAt IS NOT NULL;";
             const string backfillSql = @";WITH MissingUserIds AS
 (
@@ -714,6 +715,8 @@ FROM dbo.PortalQuizAttempts attempt INNER JOIN MissingUserIds missing ON missing
             await connection.OpenAsync();
             await using (var ensureColumns = new SqlCommand(ensureColumnsSql, connection))
                 await ensureColumns.ExecuteNonQueryAsync();
+            await using (var backfillSubmissionReason = new SqlCommand(backfillSubmissionReasonSql, connection))
+                await backfillSubmissionReason.ExecuteNonQueryAsync();
             await using (var backfill = new SqlCommand(backfillSql, connection))
                 await backfill.ExecuteNonQueryAsync();
             await using (var ensureIndex = new SqlCommand(@"IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id=OBJECT_ID(N'dbo.PortalQuizAttempts') AND name=N'UX_PortalQuizAttempts_QuizUserId')
