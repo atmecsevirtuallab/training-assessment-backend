@@ -753,8 +753,9 @@ WHERE QuizId=@quizId AND AttemptId=@attemptId AND (SubmittedAt IS NOT NULL OR Is
 
     public async Task<PortalQuizReportDto> GetReportAsync(int quizId, string accountId, long loginHistoryId)
     {
-        await FinalizeClosedScheduleAttemptsAsync(quizId);
         var quiz = (await GetListAsync(accountId, loginHistoryId, quizId)).SingleOrDefault() ?? throw new KeyNotFoundException("Quiz not found.");
+        if (quiz.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase))
+            await FinalizeClosedScheduleAttemptsAsync(quizId);
         var attempts = new List<PortalQuizReportRowDto>();
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -790,8 +791,7 @@ FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
             const string sql = @"SELECT a.AttemptId,a.AnswersJson,q.QuestionsJson
 FROM dbo.PortalQuizAttempts a WITH (UPDLOCK,HOLDLOCK)
 INNER JOIN dbo.PortalQuizzes q ON q.QuizId=a.QuizId
-WHERE a.QuizId=@quizId AND a.HasStarted=1 AND a.SubmittedAt IS NULL AND a.IsBlacklisted=0
-AND (q.Status='Ended' OR q.ScheduledEndAt<=SYSUTCDATETIME())";
+WHERE a.QuizId=@quizId AND a.HasStarted=1 AND a.SubmittedAt IS NULL AND a.IsBlacklisted=0";
             var pending = new List<(long AttemptId, List<List<int>> Answers, string QuestionsJson)>();
             await using (var command = new SqlCommand(sql, connection, transaction))
             {
