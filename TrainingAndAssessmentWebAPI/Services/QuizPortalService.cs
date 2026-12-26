@@ -804,12 +804,12 @@ WHERE QuizId=@quizId AND AttemptId=@attemptId AND (SubmittedAt IS NOT NULL OR Is
         await connection.OpenAsync();
         const string sql = @";WITH RankedResults AS
 (
-    SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt,
+    SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt,IsBlacklisted,WasViolated,HasStarted,
            ROW_NUMBER() OVER(PARTITION BY Usn ORDER BY StartedAt DESC,AttemptId DESC) AS AttemptRank
     FROM dbo.PortalQuizAttempts
-    WHERE QuizId=@id AND IsBlacklisted=0 AND WasViolated=0
+    WHERE QuizId=@id
 )
-SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt
+SELECT Name,Usn,Department,Semester,Section,Score,StartedAt,SubmittedAt,IsBlacklisted,WasViolated,HasStarted
 FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
         await using var command = new SqlCommand(sql, connection);
         command.Parameters.Add(new SqlParameter("@id", SqlDbType.Int) { Value = quizId });
@@ -817,9 +817,13 @@ FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
         while (await reader.ReadAsync())
         {
             var score = reader.IsDBNull(5) ? 0 : reader.GetInt32(5);
+            DateTime? submittedAt = reader.IsDBNull(7) ? null : DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc);
+            var isBlacklisted = reader.GetBoolean(8);
+            var wasViolated = reader.GetBoolean(9);
+            var hasStarted = reader.GetBoolean(10);
+            var status = isBlacklisted ? "Disqualified" : wasViolated ? "Violated" : submittedAt.HasValue ? "Completed" : hasStarted ? "In Progress" : "Joined";
             attempts.Add(new PortalQuizReportRowDto(reader.GetString(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), score,
-                quiz.MaximumScore, DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc), reader.IsDBNull(7) ? null : DateTime.SpecifyKind(reader.GetDateTime(7), DateTimeKind.Utc),
-                reader.IsDBNull(7) ? "In Progress" : "Submitted"));
+                quiz.MaximumScore, DateTime.SpecifyKind(reader.GetDateTime(6), DateTimeKind.Utc), submittedAt, status));
         }
         return new PortalQuizReportDto(quiz, attempts);
     }
