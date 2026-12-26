@@ -208,7 +208,7 @@ public sealed class PortalDataController : ControllerBase
             return Ok(new
             {
                 ended,
-                message = ended ? "The quiz was ended by the coordinator. Your saved responses have been submitted. Wait for the results announcement." : string.Empty
+                message = ended ? "The quiz is closed. Your saved responses have been submitted. Wait for the results announcement." : string.Empty
             });
         }
         catch (KeyNotFoundException ex) { return NotFound(new { message = ex.Message }); }
