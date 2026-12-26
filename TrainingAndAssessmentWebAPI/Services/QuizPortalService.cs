@@ -753,9 +753,8 @@ WHERE QuizId=@quizId AND AttemptId=@attemptId AND (SubmittedAt IS NOT NULL OR Is
 
     public async Task<PortalQuizReportDto> GetReportAsync(int quizId, string accountId, long loginHistoryId)
     {
+        await FinalizeReportedScheduleAttemptsAsync(quizId);
         var quiz = (await GetListAsync(accountId, loginHistoryId, quizId)).SingleOrDefault() ?? throw new KeyNotFoundException("Quiz not found.");
-        if (quiz.Status.Equals("Closed", StringComparison.OrdinalIgnoreCase))
-            await FinalizeClosedScheduleAttemptsAsync(quizId);
         var attempts = new List<PortalQuizReportRowDto>();
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
@@ -781,7 +780,7 @@ FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
         return new PortalQuizReportDto(quiz, attempts);
     }
 
-    private async Task FinalizeClosedScheduleAttemptsAsync(int quizId)
+    private async Task FinalizeReportedScheduleAttemptsAsync(int quizId)
     {
         await using var connection = new SqlConnection(_connectionString);
         await connection.OpenAsync();
