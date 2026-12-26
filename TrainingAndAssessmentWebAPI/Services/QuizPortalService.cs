@@ -196,13 +196,10 @@ WHERE QuizId=@scheduleId AND QuizKey IS NOT NULL AND IsArchived=0 AND IsSchedule
                 ends = DateTime.SpecifyKind(reader.GetDateTime(2), DateTimeKind.Utc);
                 questionsJson = reader.GetString(3);
             }
-            if (status.Equals("Ended", StringComparison.OrdinalIgnoreCase))
-            {
-                await transaction.CommitAsync();
-                return;
-            }
+            var wasAlreadyEnded = status.Equals("Ended", StringComparison.OrdinalIgnoreCase);
             var now = DateTime.UtcNow;
-            if (now < starts || now >= ends) throw new InvalidOperationException("Only a currently live quiz can be ended manually.");
+            if (!wasAlreadyEnded && (now < starts || now >= ends))
+                throw new InvalidOperationException("Only a currently live quiz can be ended manually.");
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(questionsJson, JsonOptions) ?? [];
             var activeAttempts = new List<(long AttemptId, List<List<int>> Answers)>();
             const string activeLookup = @"SELECT AttemptId,AnswersJson FROM dbo.PortalQuizAttempts WITH (UPDLOCK,HOLDLOCK)
@@ -228,10 +225,13 @@ WHERE AttemptId=@attemptId AND SubmittedAt IS NULL AND IsBlacklisted=0", connect
                 finalize.Parameters.Add(new SqlParameter("@attemptId", SqlDbType.BigInt) { Value = attempt.AttemptId });
                 await finalize.ExecuteNonQueryAsync();
             }
-            const string update = "UPDATE dbo.PortalQuizzes SET Status='Ended' WHERE QuizId=@scheduleId AND IsArchived=0 AND IsScheduleArchived=0 AND Status<>'Ended'";
-            await using var updateCommand = new SqlCommand(update, connection, transaction);
-            updateCommand.Parameters.Add(new SqlParameter("@scheduleId", SqlDbType.Int) { Value = scheduleId });
-            if (await updateCommand.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException("This quiz could not be ended.");
+            if (!wasAlreadyEnded)
+            {
+                const string update = "UPDATE dbo.PortalQuizzes SET Status='Ended' WHERE QuizId=@scheduleId AND IsArchived=0 AND IsScheduleArchived=0 AND Status<>'Ended'";
+                await using var updateCommand = new SqlCommand(update, connection, transaction);
+                updateCommand.Parameters.Add(new SqlParameter("@scheduleId", SqlDbType.Int) { Value = scheduleId });
+                if (await updateCommand.ExecuteNonQueryAsync() != 1) throw new InvalidOperationException("This quiz could not be ended.");
+            }
             await transaction.CommitAsync();
         }
         catch
