@@ -204,7 +204,7 @@ WHERE QuizId=@scheduleId AND QuizKey IS NOT NULL AND IsArchived=0 AND IsSchedule
             var questions = JsonSerializer.Deserialize<List<QuizQuestionDto>>(questionsJson, JsonOptions) ?? [];
             var activeAttempts = new List<(long AttemptId, List<List<int>> Answers)>();
             const string activeLookup = @"SELECT AttemptId,AnswersJson FROM dbo.PortalQuizAttempts WITH (UPDLOCK,HOLDLOCK)
-WHERE QuizId=@scheduleId AND HasStarted=1 AND SubmittedAt IS NULL AND IsBlacklisted=0";
+WHERE QuizId=@scheduleId AND SubmittedAt IS NULL AND IsBlacklisted=0";
             await using (var attemptsCommand = new SqlCommand(activeLookup, connection, transaction))
             {
                 attemptsCommand.Parameters.Add(new SqlParameter("@scheduleId", SqlDbType.Int) { Value = scheduleId });
@@ -844,7 +844,7 @@ FROM RankedResults WHERE AttemptRank=1 ORDER BY Name,Usn";
        CASE WHEN q.Status=N'Ended' THEN N'ManualClosure' ELSE N'TimerExpiry' END AS SubmissionReason
 FROM dbo.PortalQuizAttempts a WITH (UPDLOCK,HOLDLOCK)
 INNER JOIN dbo.PortalQuizzes q WITH (UPDLOCK,HOLDLOCK) ON q.QuizId=a.QuizId
-WHERE a.HasStarted=1 AND a.SubmittedAt IS NULL AND a.IsBlacklisted=0
+WHERE a.SubmittedAt IS NULL AND a.IsBlacklisted=0
   AND q.IsArchived=0 AND q.IsScheduleArchived=0
   AND (@quizId IS NULL OR q.QuizId=@quizId)
   AND (q.Status=N'Ended' OR q.ScheduledEndAt<=@now OR DATEADD(MINUTE,q.DurationMinutes,a.StartedAt)<=@now)";
