@@ -7,6 +7,7 @@ namespace TrainingAndAssessmentWebAPI.Services;
 
 public sealed class PortalRepository
 {
+    private static readonly DateTime StudentInitialPasswordExpiryUtc = new(2027, 1, 4, 4, 30, 0, DateTimeKind.Utc);
     private readonly string _connectionString;
 
     public PortalRepository(IConfiguration configuration)
@@ -1357,7 +1358,7 @@ public sealed class PortalRepository
                 new SqlParameter("@department", $"Student - {dto.CurrentSemester} Semester"),
                 new SqlParameter("@contact", dto.ContactNo ?? string.Empty),
                 new SqlParameter("@status", string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status),
-                new SqlParameter("@passwordHash", PasswordSecurity.Hash(usn))
+                new SqlParameter("@passwordHash", PasswordSecurity.Hash(string.IsNullOrWhiteSpace(dto.EmailId) ? "student123" : usn))
             });
             var accountId = Convert.ToString(await accountCommand.ExecuteScalarAsync())!;
 
@@ -1421,6 +1422,19 @@ public sealed class PortalRepository
         if (row is null) return null;
 
         var valid = PasswordSecurity.Verify(dto.Password, row.Hash);
+        var effectiveEmail = !string.IsNullOrWhiteSpace(row.StudentEmail) && !row.StudentEmail.EndsWith("@pending.local") ? row.StudentEmail
+            : (!string.IsNullOrWhiteSpace(row.Email) && !row.Email.EndsWith("@pending.local") ? row.Email : "");
+        var isMissingStudentEmail = row.Role.Equals("Student", StringComparison.OrdinalIgnoreCase)
+            && (string.IsNullOrWhiteSpace(effectiveEmail) || !effectiveEmail.Contains("@"));
+        var hasDefaultStudentPassword = PasswordSecurity.Verify("student123", row.Hash)
+            || (row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal)));
+        if (isMissingStudentEmail && hasDefaultStudentPassword && DateTime.UtcNow >= StudentInitialPasswordExpiryUtc)
+            return null;
+        var usedStudent123Fallback = !valid && isMissingStudentEmail
+            && string.Equals(dto.Password, "student123", StringComparison.OrdinalIgnoreCase)
+            && row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal));
+        if (usedStudent123Fallback) valid = true;
+
         var isLegacyPlainTextPassword = !valid
             && !string.IsNullOrWhiteSpace(row.Hash)
             && !row.Hash.StartsWith("PBKDF2-SHA256$", StringComparison.Ordinal)
@@ -1431,6 +1445,11 @@ public sealed class PortalRepository
             await ExecuteNonQueryAsync("UPDATE Accounts SET PasswordHash = @hash, LastLoginAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME() WHERE AccountId = @id",
                 new SqlParameter("@hash", PasswordSecurity.Hash(dto.Password)), new SqlParameter("@id", row.AccountId));
             valid = true;
+        }
+        else if (usedStudent123Fallback)
+        {
+            await ExecuteNonQueryAsync("UPDATE Accounts SET PasswordHash = @hash, LastLoginAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME() WHERE AccountId = @id",
+                new SqlParameter("@hash", PasswordSecurity.Hash("student123")), new SqlParameter("@id", row.AccountId));
         }
         else if (valid)
         {
@@ -1445,12 +1464,8 @@ public sealed class PortalRepository
             VALUES(@id, SYSUTCDATETIME(), NULL, 0)",
             new SqlParameter("@id", row.AccountId)));
 
-        var effectiveEmail = !string.IsNullOrWhiteSpace(row.StudentEmail) && !row.StudentEmail.EndsWith("@pending.local") ? row.StudentEmail
-
-            : (!string.IsNullOrWhiteSpace(row.Email) && !row.Email.EndsWith("@pending.local") ? row.Email : "");
-
         var isEmailPending = string.IsNullOrWhiteSpace(effectiveEmail) || !effectiveEmail.Contains("@");
-        var isPasswordDefault = PasswordSecurity.Verify("student123", row.Hash) || (row.Usn != null && PasswordSecurity.Verify(row.Usn, row.Hash)) || string.IsNullOrWhiteSpace(row.Hash);
+        var isPasswordDefault = hasDefaultStudentPassword || string.IsNullOrWhiteSpace(row.Hash);
         var mustUpdateProfile = row.Role.Equals("Student", StringComparison.OrdinalIgnoreCase) && (isEmailPending || isPasswordDefault);
 
         return new AuthenticatedUserDto(row.AccountId, row.Role, row.StudentId, row.Name, effectiveEmail, row.Usn, row.Semester, row.Department, mustUpdateProfile, loginHistoryId);
@@ -1512,7 +1527,7 @@ public sealed class PortalRepository
                 new SqlParameter("@studentId", student.Id), new SqlParameter("@name", student.Name),
                 new SqlParameter("@department", $"Student - {student.Semester} Semester"), new SqlParameter("@email", effectiveEmail),
                 new SqlParameter("@contact", student.Contact), new SqlParameter("@status", student.Status),
-                new SqlParameter("@hash", PasswordSecurity.Hash(student.Usn))
+                new SqlParameter("@hash", PasswordSecurity.Hash(string.IsNullOrWhiteSpace(student.Email) ? "student123" : student.Usn))
             });
             await command.ExecuteNonQueryAsync();
             await transaction.CommitAsync();
@@ -1534,7 +1549,8 @@ public sealed class PortalRepository
 
     public async Task<bool> CompleteStudentProfileAsync(CompleteStudentProfileDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.AccountId) || string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.NewPassword))
+        if (string.IsNullOrWhiteSpace(dto.AccountId) || string.IsNullOrWhiteSpace(dto.CurrentPassword)
+            || string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.NewPassword))
             return false;
 
         var email = dto.Email.Trim().ToLowerInvariant();
@@ -1545,10 +1561,35 @@ public sealed class PortalRepository
         await using var transaction = await connection.BeginTransactionAsync();
         try
         {
+            await using var current = new SqlCommand(@"SELECT a.PasswordHash, s.StudentId
+                FROM Accounts a WITH (UPDLOCK, HOLDLOCK)
+                INNER JOIN Roles r ON r.RoleId = a.RoleId AND r.RoleName = 'Student'
+                INNER JOIN Students s ON s.AccountId = a.AccountId
+                WHERE a.AccountId = @id", connection, (SqlTransaction)transaction);
+            current.Parameters.AddWithValue("@id", dto.AccountId);
+            await using var currentReader = await current.ExecuteReaderAsync();
+            if (!await currentReader.ReadAsync())
+            {
+                await currentReader.DisposeAsync();
+                await transaction.RollbackAsync();
+                return false;
+            }
+            var currentHash = currentReader.IsDBNull(0) ? null : currentReader.GetString(0);
+            var studentId = currentReader.GetInt32(1);
+            await currentReader.DisposeAsync();
+            if (!PasswordSecurity.Verify(dto.CurrentPassword, currentHash))
+            {
+                await transaction.RollbackAsync();
+                return false;
+            }
+
             await using var duplicate = new SqlCommand(
-                "SELECT COUNT(1) FROM Accounts WHERE LOWER(Email)=LOWER(@email) AND AccountId<>@id", connection, (SqlTransaction)transaction);
+                @"SELECT
+                    (SELECT COUNT(1) FROM Accounts WHERE LOWER(Email)=LOWER(@email) AND AccountId<>@id)
+                    + (SELECT COUNT(1) FROM Students WHERE LOWER(EmailId)=LOWER(@email) AND StudentId<>@studentId)", connection, (SqlTransaction)transaction);
             duplicate.Parameters.AddWithValue("@email", email);
             duplicate.Parameters.AddWithValue("@id", dto.AccountId);
+            duplicate.Parameters.AddWithValue("@studentId", studentId);
             if (Convert.ToInt32(await duplicate.ExecuteScalarAsync()) > 0)
             {
                 await transaction.RollbackAsync();
@@ -1561,8 +1602,9 @@ public sealed class PortalRepository
             account.Parameters.AddWithValue("@id", dto.AccountId);
             var accountRows = await account.ExecuteNonQueryAsync();
 
-            await using var student = new SqlCommand("UPDATE Students SET EmailId=@email WHERE AccountId=@id", connection, (SqlTransaction)transaction);
+            await using var student = new SqlCommand("UPDATE Students SET EmailId=@email WHERE StudentId=@studentId AND AccountId=@id", connection, (SqlTransaction)transaction);
             student.Parameters.AddWithValue("@email", email);
+            student.Parameters.AddWithValue("@studentId", studentId);
             student.Parameters.AddWithValue("@id", dto.AccountId);
             var studentRows = await student.ExecuteNonQueryAsync();
             if (accountRows != 1 || studentRows != 1)

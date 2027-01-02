@@ -463,8 +463,9 @@ public sealed class PortalDataController : ControllerBase
     [HttpPost("student/complete-profile")]
     public async Task<IActionResult> CompleteStudentProfile([FromBody] CompleteStudentProfileDto dto)
     {
-        if (string.IsNullOrWhiteSpace(dto.AccountId) || string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.NewPassword))
-            return BadRequest(new { message = "Email ID and New Password are required." });
+        if (string.IsNullOrWhiteSpace(dto.AccountId) || string.IsNullOrWhiteSpace(dto.CurrentPassword)
+            || string.IsNullOrWhiteSpace(dto.Email) || string.IsNullOrWhiteSpace(dto.NewPassword))
+            return BadRequest(new { message = "Current password, Email ID, and New Password are required." });
 
         if (!dto.Email.Contains("@") || !dto.Email.Contains("."))
             return BadRequest(new { message = "Please enter a valid Email ID." });
@@ -477,7 +478,7 @@ public sealed class PortalDataController : ControllerBase
 
         var success = await _repository.CompleteStudentProfileAsync(dto);
         if (!success)
-            return BadRequest(new { message = "Failed to update profile. Please check account details." });
+            return BadRequest(new { message = "The current password is incorrect, the email is already registered, or the student profile could not be updated." });
 
         return Ok(new { message = "Profile updated successfully! Welcome to the portal." });
     }
