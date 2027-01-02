@@ -415,7 +415,7 @@ public sealed class PortalDataController : ControllerBase
         var defaultPass = !string.IsNullOrWhiteSpace(dto.Password) ? dto.Password
             : dto.Role.Equals("HOD", StringComparison.OrdinalIgnoreCase) ? "HOD"
             : dto.Role.Equals("Trainer", StringComparison.OrdinalIgnoreCase) ? "TRAINER"
-            : dto.Role.Equals("Student", StringComparison.OrdinalIgnoreCase) ? "student123"
+            : dto.Role.Equals("Student", StringComparison.OrdinalIgnoreCase) ? (string.IsNullOrWhiteSpace(dto.Email) ? "Student123" : (dto.Usn?.Trim().ToUpperInvariant() ?? "STUDENT"))
             : "Atme@1234";
 
         return Ok(new { accountId, message = $"Account created successfully for {dto.Name} ({accountId}). Default password: {defaultPass}" });

@@ -1358,7 +1358,7 @@ public sealed class PortalRepository
                 new SqlParameter("@department", $"Student - {dto.CurrentSemester} Semester"),
                 new SqlParameter("@contact", dto.ContactNo ?? string.Empty),
                 new SqlParameter("@status", string.IsNullOrWhiteSpace(dto.Status) ? "Active" : dto.Status),
-                new SqlParameter("@passwordHash", PasswordSecurity.Hash(string.IsNullOrWhiteSpace(dto.EmailId) ? "student123" : usn))
+                new SqlParameter("@passwordHash", PasswordSecurity.Hash(string.IsNullOrWhiteSpace(dto.EmailId) ? "Student123" : usn))
             });
             var accountId = Convert.ToString(await accountCommand.ExecuteScalarAsync())!;
 
@@ -1426,13 +1426,14 @@ public sealed class PortalRepository
             : (!string.IsNullOrWhiteSpace(row.Email) && !row.Email.EndsWith("@pending.local") ? row.Email : "");
         var isMissingStudentEmail = row.Role.Equals("Student", StringComparison.OrdinalIgnoreCase)
             && (string.IsNullOrWhiteSpace(effectiveEmail) || !effectiveEmail.Contains("@"));
-        var hasDefaultStudentPassword = string.IsNullOrWhiteSpace(row.Hash) || PasswordSecurity.Verify("student123", row.Hash)
+        var hasDefaultStudentPassword = string.IsNullOrWhiteSpace(row.Hash)
+            || PasswordSecurity.Verify("Student123", row.Hash) || PasswordSecurity.Verify("student123", row.Hash)
             || (row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal)));
         if (isMissingStudentEmail && hasDefaultStudentPassword && DateTime.UtcNow >= StudentInitialPasswordExpiryUtc)
             return null;
         var usedStudent123Fallback = !valid && isMissingStudentEmail
             && string.Equals(dto.Password, "student123", StringComparison.OrdinalIgnoreCase)
-            && (string.IsNullOrWhiteSpace(row.Hash)
+            && (string.IsNullOrWhiteSpace(row.Hash) || PasswordSecurity.Verify("Student123", row.Hash) || PasswordSecurity.Verify("student123", row.Hash)
                 || (row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal))));
         if (usedStudent123Fallback) valid = true;
 
@@ -1450,7 +1451,7 @@ public sealed class PortalRepository
         else if (usedStudent123Fallback)
         {
             await ExecuteNonQueryAsync("UPDATE Accounts SET PasswordHash = @hash, LastLoginAt = SYSUTCDATETIME(), UpdatedAt = SYSUTCDATETIME() WHERE AccountId = @id",
-                new SqlParameter("@hash", PasswordSecurity.Hash("student123")), new SqlParameter("@id", row.AccountId));
+                new SqlParameter("@hash", PasswordSecurity.Hash("Student123")), new SqlParameter("@id", row.AccountId));
         }
         else if (valid)
         {
@@ -1528,7 +1529,7 @@ public sealed class PortalRepository
                 new SqlParameter("@studentId", student.Id), new SqlParameter("@name", student.Name),
                 new SqlParameter("@department", $"Student - {student.Semester} Semester"), new SqlParameter("@email", effectiveEmail),
                 new SqlParameter("@contact", student.Contact), new SqlParameter("@status", student.Status),
-                new SqlParameter("@hash", PasswordSecurity.Hash(string.IsNullOrWhiteSpace(student.Email) ? "student123" : student.Usn))
+                new SqlParameter("@hash", PasswordSecurity.Hash(string.IsNullOrWhiteSpace(student.Email) ? "Student123" : student.Usn))
             });
             await command.ExecuteNonQueryAsync();
             await transaction.CommitAsync();
@@ -1692,7 +1693,9 @@ public sealed class PortalRepository
         }
         else if (role.Equals("Student", StringComparison.OrdinalIgnoreCase))
         {
-            defaultPass = string.IsNullOrWhiteSpace(dto.Password) ? (!string.IsNullOrWhiteSpace(dto.Usn) ? dto.Usn.Trim().ToUpperInvariant() : "STUDENT") : dto.Password;
+            defaultPass = string.IsNullOrWhiteSpace(dto.Password)
+                ? (string.IsNullOrWhiteSpace(dto.Email) ? "Student123" : (!string.IsNullOrWhiteSpace(dto.Usn) ? dto.Usn.Trim().ToUpperInvariant() : "STUDENT"))
+                : dto.Password;
         }
         else
         {
