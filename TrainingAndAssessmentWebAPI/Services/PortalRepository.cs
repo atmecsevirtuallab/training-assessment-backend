@@ -1426,13 +1426,14 @@ public sealed class PortalRepository
             : (!string.IsNullOrWhiteSpace(row.Email) && !row.Email.EndsWith("@pending.local") ? row.Email : "");
         var isMissingStudentEmail = row.Role.Equals("Student", StringComparison.OrdinalIgnoreCase)
             && (string.IsNullOrWhiteSpace(effectiveEmail) || !effectiveEmail.Contains("@"));
-        var hasDefaultStudentPassword = PasswordSecurity.Verify("student123", row.Hash)
+        var hasDefaultStudentPassword = string.IsNullOrWhiteSpace(row.Hash) || PasswordSecurity.Verify("student123", row.Hash)
             || (row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal)));
         if (isMissingStudentEmail && hasDefaultStudentPassword && DateTime.UtcNow >= StudentInitialPasswordExpiryUtc)
             return null;
         var usedStudent123Fallback = !valid && isMissingStudentEmail
             && string.Equals(dto.Password, "student123", StringComparison.OrdinalIgnoreCase)
-            && row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal));
+            && (string.IsNullOrWhiteSpace(row.Hash)
+                || (row.Usn != null && (PasswordSecurity.Verify(row.Usn, row.Hash) || string.Equals(row.Usn, row.Hash, StringComparison.Ordinal))));
         if (usedStudent123Fallback) valid = true;
 
         var isLegacyPlainTextPassword = !valid
@@ -1465,7 +1466,7 @@ public sealed class PortalRepository
             new SqlParameter("@id", row.AccountId)));
 
         var isEmailPending = string.IsNullOrWhiteSpace(effectiveEmail) || !effectiveEmail.Contains("@");
-        var isPasswordDefault = hasDefaultStudentPassword || string.IsNullOrWhiteSpace(row.Hash);
+        var isPasswordDefault = hasDefaultStudentPassword;
         var mustUpdateProfile = row.Role.Equals("Student", StringComparison.OrdinalIgnoreCase) && (isEmailPending || isPasswordDefault);
 
         return new AuthenticatedUserDto(row.AccountId, row.Role, row.StudentId, row.Name, effectiveEmail, row.Usn, row.Semester, row.Department, mustUpdateProfile, loginHistoryId);
