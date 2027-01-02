@@ -724,6 +724,10 @@ public sealed class PortalDataController : ControllerBase
     public async Task<IActionResult> GetDescriptiveAssignment(string sessionId, string itemLabel) =>
         Ok(await _repository.GetDescriptiveAssignmentAsync(sessionId, itemLabel));
 
+    [HttpGet("sessions/{sessionId}/descriptive-assignments")]
+    public async Task<IActionResult> GetDescriptiveAssignments(string sessionId) =>
+        Ok(await _repository.GetDescriptiveAssignmentsAsync(sessionId));
+
     [HttpPut("sessions/{sessionId}/descriptive-assignments/{itemLabel}")]
     public async Task<IActionResult> SaveDescriptiveAssignment(string sessionId, string itemLabel, [FromBody] DescriptiveAssignmentDto dto)
     {

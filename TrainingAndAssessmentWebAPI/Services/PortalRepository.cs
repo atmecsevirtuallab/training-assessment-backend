@@ -804,6 +804,18 @@ public sealed class PortalRepository
         return rows.FirstOrDefault() ?? new DescriptiveAssignmentDto(itemLabel, new());
     }
 
+    public async Task<List<DescriptiveAssignmentDto>> GetDescriptiveAssignmentsAsync(string sessionId)
+    {
+        await EnsureDescriptiveAssignmentsTableAsync();
+        return await QueryAsync(@"SELECT ItemLabel, QuestionsJson FROM SessionDescriptiveAssignments
+            WHERE SessionId=@SessionId ORDER BY ItemLabel", reader => new DescriptiveAssignmentDto(
+                reader.GetString("ItemLabel"),
+                JsonSerializer.Deserialize<List<DescriptiveQuestionDto>>(
+                    reader.GetString("QuestionsJson"),
+                    new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new()),
+            new SqlParameter("@SessionId", sessionId));
+    }
+
     public async Task SaveDescriptiveAssignmentAsync(string sessionId, DescriptiveAssignmentDto assignment)
     {
         await EnsureDescriptiveAssignmentsTableAsync();
@@ -939,7 +951,7 @@ public sealed class PortalRepository
         var quizzes = await QueryAsync(@"WITH latest AS (
             SELECT p.StudentId,p.Usn,p.StudentName,p.CumulativeScore,p.JoinedAt,r.RunId,r.QuestionsJson,r.CreatedAt,
                 ROW_NUMBER() OVER(PARTITION BY p.StudentId ORDER BY r.CreatedAt DESC) rn
-            FROM LiveQuizRuns r INNER JOIN LiveQuizParticipants p ON p.RunId=r.RunId WHERE r.SessionId=@sessionId)
+            FROM LiveQuizRuns r INNER JOIN LiveQuizParticipants p ON p.RunId=r.RunId WHERE r.SessionId=@sessionId AND r.Stage='Completed')
             SELECT StudentId,Usn,StudentName,CumulativeScore,JoinedAt,QuestionsJson FROM latest WHERE rn=1", r => {
                 var questions = JsonSerializer.Deserialize<List<SessionQuizQuestionDto>>(r.GetString("QuestionsJson"),
                     new JsonSerializerOptions { PropertyNameCaseInsensitive = true }) ?? new();
